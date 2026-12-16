@@ -75,7 +75,7 @@ export default function BrowserShell({ lock, name, dark: darkMode, onClearName }
       <div className="flex items-center justify-center border-b border-slate-100 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex w-full max-w-2xl items-center gap-3">
           <button type="button" onClick={goHome} className="shrink-0">
-            <img src="/bluewaterslogo.png" alt="home" className="h-6 w-6" />
+            <img src="./bluewaterslogo.png" alt="home" className="h-6 w-6" />
           </button>
           <AddressBar
             value={activeTab.mode === "site" ? activeTab.url : activeTab.query}

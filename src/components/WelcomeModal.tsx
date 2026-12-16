@@ -18,7 +18,7 @@ export default function WelcomeModal({ onSubmit }: WelcomeModalProps) {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-100 px-4 dark:bg-slate-950">
             <div className="w-full max-w-sm rounded-3xl bg-white p-8 shadow-xl dark:bg-slate-800">
                 <img
-                    src="/bluewaterslogo.png"
+                    src="./bluewaterslogo.png"
                     alt=""
                     className="mx-auto h-16 w-16"
                 />

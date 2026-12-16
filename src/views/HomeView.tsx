@@ -44,7 +44,7 @@ export default function HomeView({ dark, onToggleDark, onSearch, lock, isPrivate
           </p>
         )}
         <div className="flex items-center gap-5">
-          <img src="/bluewaterslogo.png" alt="" className="h-44 w-44" />
+          <img src="./bluewaterslogo.png" alt="" className="h-44 w-44" />
           <span className="font-serif text-9xl text-[#2a3ce4]">
             {isPrivate ? (
               <>

@@ -6,6 +6,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
 
   return {
+    // Relative asset paths so the built app loads under file:// in Electron
+    base: "./",
     plugins: [react(), tailwindcss()],
     server: {
       proxy: {
