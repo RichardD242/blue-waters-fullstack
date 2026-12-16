@@ -4,6 +4,61 @@
 
 personal search engine and browser, built as a standalone electron desktop app, using the tavily search api
 
+## features
+
+### search
+- web search powered by tavily, only fires on submit so it doesn't burn credits on every keystroke
+- results show the site's favicon, a breadcrumb of the url, the title and a short snippet
+- result count and how long the search took ("about 5 results (0.84 seconds)")
+- searches are cached locally, so repeating a search loads instantly and doesn't cost another credit
+- copy link button on every result
+
+### browsing
+- one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
+- sites open right inside the app in a real electron `<webview>`
+- if a site takes too long to load, a banner offers to open it in your normal browser instead
+- the address bar selects all its text on click so you can just start typing
+
+### tabs
+- open as many tabs as you want, each with its own search or site
+- tab icons show what's in each tab (home, search, site, history)
+- tabs are remembered and come back when you reopen the app
+
+### private waters
+- private mode (the eye icon) opens a private tab with a dark look and a "private waters" home page
+- private tabs don't save search history, don't use or fill the search cache, and are never saved when you close the app
+
+### suggestions & history
+- suggestions while you type, pulled from your own search history, no api calls
+- navigate suggestions with the arrow keys, enter to pick, escape to close
+- history page with your last 50 searches, click one to search it again
+- delete all history with one button (asks you to confirm first)
+
+### bookmarks
+- star any result to save it
+- "saved" button on the results page shows all your bookmarks with a count, remove them anytime
+
+### personal touches
+- asks for your name on first launch and greets you with good morning / afternoon / evening
+- dark mode, follows your system theme by default and remembers your choice
+
+### passcode lock
+- set a passcode in settings to lock the app
+- passcode is stored as a sha-256 hash, never as plain text
+- stays unlocked for 30 minutes, then asks again
+- lock now button, and remove passcode (with confirmation)
+
+### settings
+- dark mode toggle
+- forget my name
+- set / remove passcode and lock now
+- clear all data wipes everything blue waters has stored (with confirmation)
+
+### privacy & security
+- your tavily api key stays in electron's main process and is never bundled into the ui
+- all your data (history, bookmarks, tabs, settings) is stored locally on your machine, nothing goes to a server except the search itself
+- websites run in a sandboxed webview with no access to node or the app
+
 ## tech stack
 
 - **electron**
