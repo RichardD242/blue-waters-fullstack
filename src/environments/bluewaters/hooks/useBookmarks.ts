@@ -9,7 +9,9 @@ function readBookmarks(): Bookmark[] {
     return [];
   }
   try {
-    return JSON.parse(raw) as Bookmark[];
+    return (JSON.parse(raw) as Partial<Bookmark>[])
+      .filter((entry) => typeof entry.url === "string")
+      .map((entry) => ({ title: entry.title ?? entry.url!, url: entry.url!, description: entry.description ?? "" }));
   } catch {
     return [];
   }
@@ -26,11 +28,11 @@ export function useBookmarks() {
     return bookmarks.some((bookmark) => bookmark.url === url);
   }
 
-  function toggleBookmark(bookmark: Bookmark) {
+  function toggleBookmark(result: Bookmark) {
     setBookmarks((current) =>
-      current.some((entry) => entry.url === bookmark.url)
-        ? current.filter((entry) => entry.url !== bookmark.url)
-        : [...current, { title: bookmark.title, url: bookmark.url }],
+      current.some((entry) => entry.url === result.url)
+        ? current.filter((entry) => entry.url !== result.url)
+        : [...current, result],
     );
   }
 

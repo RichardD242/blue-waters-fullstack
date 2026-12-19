@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("node:path");
+const { search } = require("./search.cjs");
 
 const DEV_SERVER_URL = process.env.ELECTRON_START_URL;
 
@@ -39,6 +40,9 @@ function createWindow() {
     delete webPreferences.preloadURL;
   });
 }
+
+// Search results (free, see search.cjs for the anti-block rules)
+ipcMain.handle("search", (_event, query) => search(query));
 
 // Live search suggestions from DuckDuckGo's free autocomplete (no key needed).
 // Response shape: ["query", ["s1", "s2", ...]]. Any failure or timeout -> [].

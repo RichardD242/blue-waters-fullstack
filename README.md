@@ -44,10 +44,10 @@ src/
 └── environments/
     ├── bluewaters/           coastal: search engine + browser
     │   ├── BlueWaters.tsx    the browser shell (tabs, address bar, views)
-    │   ├── components/       address bar, search bar, suggestions, tabs, page view, settings…
+    │   ├── components/       address bar, search bar, suggestions, results, tabs, bookmarks, settings…
     │   ├── hooks/            tabs, history, bookmarks, suggestions, search engine
     │   ├── utils/            url helpers + search engines
-    │   └── views/            home, history, saved
+    │   └── views/            home, search results, history
     └── whitehighlands/       alpine: empty for now
         └── WhiteHighlands.tsx
 
@@ -56,15 +56,18 @@ public/
 ├── bluewaters/               logo, banner, preview
 └── whitehighlands/           logo + banner
 
-electron/                     desktop app + backend: window, preload, live suggestions
+electron/                     desktop app + backend: window, preload, search + live suggestions
 ```
 
 ## blue waters features
 
 ### search
-- free, no api key: a search opens the search engine's own results page right inside the tab
-- choose your engine in settings: duckduckgo (default), startpage or ecosia
-- click any result and it opens in the same tab
+- free, no api key: results come from duckduckgo's lightweight html page, parsed by the electron backend and shown in blue waters' own design
+- results show the site's favicon, a breadcrumb of the url, the title and a short snippet
+- result count and how long the search took ("about 10 results (0.86 seconds)")
+- copy link and star (bookmark) buttons on every result, click a result to open it in the same tab
+- built to not get blocked: searches only run when you press enter, repeats come from a 10 minute in-memory cache, one request at a time with a short gap between them, and if duckduckgo ever shows its bot check the app pauses for a few minutes
+- if search isn't available, you can open the same search on duckduckgo, startpage or ecosia (pick one in settings)
 
 ### browsing
 - one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
@@ -74,7 +77,7 @@ electron/                     desktop app + backend: window, preload, live sugge
 
 ### tabs
 - open as many tabs as you want, each with its own search or site
-- tab icons show what's in each tab (home, search, site, history, saved)
+- tab icons show what's in each tab (home, search, site, history)
 - tabs are remembered and come back when you reopen the app
 
 ### private waters
@@ -89,8 +92,8 @@ electron/                     desktop app + backend: window, preload, live sugge
 - delete all history with one button (asks you to confirm first)
 
 ### bookmarks
-- star button next to the address bar saves the page you're on
-- saved button shows all your bookmarks, click one to open it, remove them anytime
+- star any result to save it
+- "saved" button on the results page shows all your bookmarks with a count, click one to open it, remove them anytime
 
 ### personal touches
 - asks for your name on first launch (skippable) and greets you with good morning / afternoon / evening
@@ -104,7 +107,7 @@ electron/                     desktop app + backend: window, preload, live sugge
 
 ### settings
 - dark mode toggle
-- search engine: duckduckgo / startpage / ecosia
+- open full search on: duckduckgo / startpage / ecosia
 - forget my name
 - set / remove passcode and lock now
 - change environment, takes you back to the environment picker
@@ -113,7 +116,7 @@ electron/                     desktop app + backend: window, preload, live sugge
 ### privacy & security
 - no accounts, no api keys, nothing to configure
 - all your data (history, bookmarks, tabs, settings) is stored locally on your machine
-- live suggestions go through electron's main process to duckduckgo, never in private tabs
+- searches and live suggestions go through electron's main process to duckduckgo (suggestions never in private tabs)
 - websites run in a sandboxed webview with no access to node or the app
 
 ## tech stack
@@ -132,9 +135,9 @@ npm install
 npm run electron:dev
 ```
 
-this boots the vite dev server and an electron window pointed at it, with live reload. electron's main process (`electron/main.cjs`) is the backend: it fetches the live suggestions from duckduckgo's free autocomplete and hands them to the ui.
+this boots the vite dev server and an electron window pointed at it, with live reload. electron's main process is the backend: `electron/search.cjs` fetches and parses the search results, `electron/main.cjs` fetches the live suggestions from duckduckgo's free autocomplete.
 
-running `npm run dev` (plain vite, browser only) still works for ui work, but without online suggestions, and many sites (search engines included) refuse to load in the browser's iframe.
+running `npm run dev` (plain vite, browser only) still works for ui work, but without search results or online suggestions, and many sites refuse to load in the browser's iframe.
 
 ## building an installable app
 

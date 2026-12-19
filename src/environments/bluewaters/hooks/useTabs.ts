@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Tab, TabMode } from "../types.ts";
-import { searchUrl } from "../utils/url.ts";
-import { readSearchEngine } from "./useSearchEngine.ts";
+import type { SearchResult, Tab, TabMode } from "../types.ts";
+import { queryFromSearchUrl } from "../utils/url.ts";
 
 const TABS_KEY = "bluewaters:tabs";
 const ACTIVE_KEY = "bluewaters:active-tab";
@@ -13,27 +12,36 @@ function createTab(mode: TabMode = "home", isPrivate = false): Tab {
     title: "new tab",
     query: "",
     url: "",
+    results: null,
+    elapsedMs: 0,
     private: isPrivate,
   };
 }
 
-// saved tabs may come from older versions (e.g. the removed "search" results mode)
-type StoredTab = Omit<Partial<Tab>, "mode"> & { mode?: TabMode | "search" };
+const MODES: TabMode[] = ["home", "search", "history", "site"];
+
+// saved tabs may come from older versions of the app
+type StoredTab = Omit<Partial<Tab>, "mode"> & { mode?: string; results?: SearchResult[] | null };
 
 function normalizeTab(raw: StoredTab): Tab {
   const fresh = createTab();
   const tab: Tab = {
     id: raw.id ?? fresh.id,
-    mode: raw.mode === "search" || !raw.mode ? "home" : raw.mode,
+    mode: MODES.includes(raw.mode as TabMode) ? (raw.mode as TabMode) : "home",
     title: raw.title ?? fresh.title,
     query: raw.query ?? "",
     url: raw.url ?? "",
+    results: raw.results ?? null,
+    elapsedMs: raw.elapsedMs ?? 0,
     private: raw.private ?? false,
   };
-  if (raw.mode === "search") {
-    return tab.query
-      ? { ...tab, mode: "site", url: searchUrl(tab.query, readSearchEngine()), title: tab.query }
-      : { ...tab, title: "new tab" };
+  // a search engine page opened as a site (previous version) becomes a normal search again
+  const query = tab.mode === "site" ? queryFromSearchUrl(tab.url) : null;
+  if (query) {
+    return { ...tab, mode: "search", query, url: "", title: query, results: null, elapsedMs: 0 };
+  }
+  if (tab.mode === "home") {
+    return { ...tab, title: "new tab" };
   }
   return tab;
 }
