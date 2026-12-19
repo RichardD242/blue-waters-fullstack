@@ -14,22 +14,33 @@ import { getCachedSearch, setCachedSearch } from "../utils/searchCache.ts";
 import type { SearchResult } from "../api/tavilySearch.ts";
 import type { Tab } from "../types.ts";
 import type { LockControls } from "../hooks/useLock.ts";
+import type { Environment } from "../environments.ts";
 
 interface BrowserShellProps {
   lock: LockControls;
   name: string;
   dark: DarkModeControls;
+  environment: Environment;
+  onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
-export default function BrowserShell({ lock, name, dark: darkMode, onClearName }: BrowserShellProps) {
+export default function BrowserShell({
+  lock,
+  name,
+  dark: darkMode,
+  environment,
+  onChangeEnvironment,
+  onClearName,
+}: BrowserShellProps) {
   const { tabs, activeTab, openTab, closeTab, setActiveId, updateTab } = useTabs();
   const { dark, toggle } = darkMode;
   const { history } = useSearchHistory();
 
   useEffect(() => {
-    document.title = activeTab.title !== "new tab" ? `${activeTab.title} — blue waters` : "blue waters";
-  }, [activeTab.title]);
+    const base = environment.name.toLowerCase();
+    document.title = activeTab.title !== "new tab" ? `${activeTab.title} — ${base}` : base;
+  }, [activeTab.title, environment.name]);
 
   function runSearch(query: string) {
     if (activeTab.mode === "search" && activeTab.query === query) {
@@ -110,6 +121,8 @@ export default function BrowserShell({ lock, name, dark: darkMode, onClearName }
           lock={lock}
           isPrivate={activeTab.private}
           name={name}
+          environment={environment}
+          onChangeEnvironment={onChangeEnvironment}
           onClearName={onClearName}
         />
       )}

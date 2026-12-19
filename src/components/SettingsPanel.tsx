@@ -1,16 +1,17 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { Lock, LockOpen, Moon, Settings, Sun, Trash2, UserX } from "lucide-react";
+import { Compass, Lock, LockOpen, Moon, Settings, Sun, Trash2, UserX } from "lucide-react";
 import type { LockControls } from "../hooks/useLock.ts";
 
 interface SettingsPanelProps {
   dark: boolean;
   onToggleDark: () => void;
   lock: LockControls;
+  onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
-export default function SettingsPanel({ dark, onToggleDark, lock, onClearName }: SettingsPanelProps) {
+export default function SettingsPanel({ dark, onToggleDark, lock, onChangeEnvironment, onClearName }: SettingsPanelProps) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pin, setPin] = useState("");
@@ -45,7 +46,7 @@ export default function SettingsPanel({ dark, onToggleDark, lock, onClearName }:
       return;
     }
     Object.keys(localStorage)
-      .filter((key) => key.startsWith("bluewaters:"))
+      .filter((key) => key.startsWith("bluewaters:") || key.startsWith("fjordranger:"))
       .forEach((key) => localStorage.removeItem(key));
     window.location.reload();
   }
@@ -86,6 +87,15 @@ export default function SettingsPanel({ dark, onToggleDark, lock, onClearName }:
                 }
               />
             </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onChangeEnvironment}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-sm text-slate-600 transition-colors duration-150 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-700"
+          >
+            <Compass size={16} />
+            change environment
           </button>
 
           <button

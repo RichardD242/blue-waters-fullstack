@@ -1,8 +1,31 @@
+![fjord ranger banner](/public/fjordrangerbanner.png)
+
+# fjord ranger
+
+one big personal browser with two environments to choose from, built as a standalone electron desktop app, using the tavily search api
+
+## getting started
+
+1. the welcome screen greets you with **fjord ranger**, click "begin your journey here"
+2. tell it your name
+3. it greets you by the time of day ("Good Morning Andrew,") and asks you to choose your environment
+4. pick one of the two, fullscreen side by side, click the picture to enter
+
+you can switch anytime in settings → change environment
+
+## environments
+
 ![blue waters banner](/public/bluewaters-banner.png)
 
-# blue waters
+### blue waters — coastal environment
 
-personal search engine and browser, built as a standalone electron desktop app, using the tavily search api
+personal search engine and browser, the original fjord ranger environment
+
+![white highlands banner](/public/whitehighlandsbanner.png)
+
+### white highlands — alpine environment
+
+the second environment, for now it works the same as blue waters with its own name and logo, its own look is coming
 
 ## features
 

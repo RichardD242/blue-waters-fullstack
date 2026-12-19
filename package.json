@@ -30,6 +30,7 @@
     "wait-on": "^9.5.1"
   },
   "dependencies": {
+    "@fontsource/pt-serif": "^5.3.1",
     "axios": "^1.18.1",
     "lucide-react": "^1.23.0",
     "react": "^19.2.7",
@@ -50,16 +51,22 @@
       "main": "electron/main.cjs"
     },
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "public/bluewaterslogo.png"
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "icon": "public/bluewaterslogo.png",
       "category": "public.app-category.utilities"
     },
     "linux": {
-      "target": ["AppImage"],
+      "target": [
+        "AppImage"
+      ],
       "icon": "public/bluewaterslogo.png",
       "category": "Network"
     },

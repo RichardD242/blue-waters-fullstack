@@ -1,6 +1,8 @@
 import SearchBar from "../components/SearchBar.tsx";
 import SettingsPanel from "../components/SettingsPanel.tsx";
 import type { LockControls } from "../hooks/useLock.ts";
+import type { Environment } from "../environments.ts";
+import { greeting } from "../utils/greeting.ts";
 
 interface HomeViewProps {
   dark: boolean;
@@ -9,19 +11,24 @@ interface HomeViewProps {
   lock: LockControls;
   isPrivate: boolean;
   name: string;
+  environment: Environment;
+  onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
 const GITHUB_URL = "https://github.com/RichardD242/blue-waters";
 
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return "good morning";
-  if (hour < 18) return "good afternoon";
-  return "good evening";
-}
-
-export default function HomeView({ dark, onToggleDark, onSearch, lock, isPrivate, name, onClearName }: HomeViewProps) {
+export default function HomeView({
+  dark,
+  onToggleDark,
+  onSearch,
+  lock,
+  isPrivate,
+  name,
+  environment,
+  onChangeEnvironment,
+  onClearName,
+}: HomeViewProps) {
   function focusSearch() {
     document.getElementById("search-input")?.focus();
   }
@@ -36,22 +43,32 @@ export default function HomeView({ dark, onToggleDark, onSearch, lock, isPrivate
           search
         </button>
       </nav>
-      <SettingsPanel dark={dark} onToggleDark={onToggleDark} lock={lock} onClearName={onClearName} />
+      <SettingsPanel
+        dark={dark}
+        onToggleDark={onToggleDark}
+        lock={lock}
+        onChangeEnvironment={onChangeEnvironment}
+        onClearName={onClearName}
+      />
       <div className="flex flex-col items-center gap-5">
         {!isPrivate && (
           <p className="text-lg text-slate-400 dark:text-slate-500">
-            {greeting()}, {name}
+            {greeting().toLowerCase()}, {name}
           </p>
         )}
         <div className="flex items-center gap-5">
-          <img src="./bluewaterslogo.png" alt="" className="h-44 w-44" />
+          <img
+            src={environment.id === "white-highlands" ? "./whitehighlandslogo.png" : "./bluewaterslogo.png"}
+            alt=""
+            className="h-44 w-44"
+          />
           <span className="font-serif text-9xl text-[#2a3ce4]">
             {isPrivate ? (
               <>
-                <span className="underline">Private</span> Waters
+                <span className="underline">Private</span> {environment.privateName}
               </>
             ) : (
-              "Blue Waters"
+              environment.name
             )}
           </span>
         </div>
