@@ -1,4 +1,7 @@
-![fjord ranger banner](/public/fjordrangerbanner.png)
+<p align="center">
+  <img src="public/fjordranger/logo.png" alt="fjord ranger logo" height="140">
+  <img src="public/fjordranger/banner.png" alt="fjord ranger banner" height="140">
+</p>
 
 # fjord ranger
 
@@ -15,19 +18,50 @@ you can switch anytime in settings → change environment
 
 ## environments
 
-![blue waters banner](/public/bluewaters-banner.png)
+![blue waters banner](public/bluewaters/banner.png)
 
 ### blue waters — coastal environment
 
 personal search engine and browser, the original fjord ranger environment
 
-![white highlands banner](/public/whitehighlandsbanner.png)
+![white highlands banner](public/whitehighlands/banner.png)
 
 ### white highlands — alpine environment
 
-the second environment, for now it works the same as blue waters with its own name and logo, its own look is coming
+the second environment, empty for now, its own look is coming
 
-## features
+## project structure
+
+```
+src/
+├── main.tsx                  entry point
+├── fjordranger/              the main app: welcome area + shared stuff
+│   ├── App.tsx               lock → welcome → name → pick environment → environment
+│   ├── environments.ts       list of environments (name + description)
+│   ├── components/           IntroScreen, NameScreen, EnvironmentPicker, LockScreen
+│   ├── hooks/                name, chosen environment, passcode lock, dark mode
+│   └── utils/                time-of-day greeting
+└── environments/
+    ├── bluewaters/           coastal: search engine + browser
+    │   ├── BlueWaters.tsx    the browser shell (tabs, address bar, views)
+    │   ├── api/              tavily search
+    │   ├── components/       address bar, tabs, results, bookmarks, settings…
+    │   ├── hooks/            tabs, history, bookmarks
+    │   ├── utils/            url helpers, search cache
+    │   └── views/            home, search, history
+    └── whitehighlands/       alpine: empty for now
+        └── WhiteHighlands.tsx
+
+public/
+├── fjordranger/              logo + banner
+├── bluewaters/               logo, banner, preview
+└── whitehighlands/           logo + banner
+
+electron/                     desktop app: window, preload, tavily key handling
+api/                          serverless tavily proxy for web deploys
+```
+
+## blue waters features
 
 ### search
 - web search powered by tavily, only fires on submit so it doesn't burn credits on every keystroke
@@ -75,7 +109,8 @@ the second environment, for now it works the same as blue waters with its own na
 - dark mode toggle
 - forget my name
 - set / remove passcode and lock now
-- clear all data wipes everything blue waters has stored (with confirmation)
+- change environment, takes you back to the environment picker
+- clear all data wipes everything fjord ranger has stored (with confirmation)
 
 ### privacy & security
 - your tavily api key stays in electron's main process and is never bundled into the ui
@@ -126,4 +161,4 @@ blue waters is my very own search engine, the goal is to make it very personal t
 
 ## preview
 
-![blue waters preview](/public/bluewaters-preview.png)
+![blue waters preview](public/bluewaters/preview.png)

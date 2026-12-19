@@ -24,7 +24,7 @@ function createWindow() {
     minHeight: 480,
     backgroundColor: "#ffffff",
     autoHideMenuBar: true,
-    icon: path.join(__dirname, "..", "public", "bluewaterslogo.png"),
+    icon: path.join(__dirname, "..", "public", "fjordranger", "logo.png"),
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

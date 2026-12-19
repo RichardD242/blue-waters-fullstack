@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Compass, Lock, LockOpen, Moon, Settings, Sun, Trash2, UserX } from "lucide-react";
-import type { LockControls } from "../hooks/useLock.ts";
+import type { LockControls } from "../../../fjordranger/hooks/useLock.ts";
 
 interface SettingsPanelProps {
   dark: boolean;

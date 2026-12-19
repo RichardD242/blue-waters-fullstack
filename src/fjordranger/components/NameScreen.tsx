@@ -2,11 +2,11 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowRight } from "lucide-react";
 
-interface WelcomeModalProps {
+interface NameScreenProps {
   onSubmit: (name: string) => void;
 }
 
-export default function WelcomeModal({ onSubmit }: WelcomeModalProps) {
+export default function NameScreen({ onSubmit }: NameScreenProps) {
   const [value, setValue] = useState("");
 
   function handleSubmit(event: FormEvent) {

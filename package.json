@@ -1,6 +1,6 @@
 {
-  "name": "blue-waters",
-  "productName": "Blue Waters",
+  "name": "fjord-ranger",
+  "productName": "Fjord Ranger",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -37,8 +37,8 @@
     "react-dom": "^19.2.7"
   },
   "build": {
-    "appId": "com.richardd242.bluewaters",
-    "productName": "Blue Waters",
+    "appId": "com.richardd242.fjordranger",
+    "productName": "Fjord Ranger",
     "copyright": "Copyright © Richard D242",
     "directories": {
       "output": "release"
@@ -54,20 +54,20 @@
       "target": [
         "nsis"
       ],
-      "icon": "public/bluewaterslogo.png"
+      "icon": "public/fjordranger/logo.png"
     },
     "mac": {
       "target": [
         "dmg"
       ],
-      "icon": "public/bluewaterslogo.png",
+      "icon": "public/fjordranger/logo.png",
       "category": "public.app-category.utilities"
     },
     "linux": {
       "target": [
         "AppImage"
       ],
-      "icon": "public/bluewaterslogo.png",
+      "icon": "public/fjordranger/logo.png",
       "category": "Network"
     },
     "nsis": {

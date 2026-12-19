@@ -1,46 +1,37 @@
 import { useEffect } from "react";
 import { History, EyeOff } from "lucide-react";
-import TabBar from "../components/TabBar.tsx";
-import AddressBar from "../components/AddressBar.tsx";
-import SiteFrame from "../components/SiteFrame.tsx";
-import HomeView from "../views/HomeView.tsx";
-import SearchView from "../views/SearchView.tsx";
-import HistoryView from "../views/HistoryView.tsx";
-import { useTabs } from "../hooks/useTabs.ts";
-import type { DarkModeControls } from "../hooks/useDarkMode.ts";
-import { useSearchHistory } from "../hooks/useSearchHistory.ts";
-import { hostnameOf } from "../utils/url.ts";
-import { getCachedSearch, setCachedSearch } from "../utils/searchCache.ts";
-import type { SearchResult } from "../api/tavilySearch.ts";
-import type { Tab } from "../types.ts";
-import type { LockControls } from "../hooks/useLock.ts";
-import type { Environment } from "../environments.ts";
+import TabBar from "./components/TabBar.tsx";
+import AddressBar from "./components/AddressBar.tsx";
+import SiteFrame from "./components/SiteFrame.tsx";
+import HomeView from "./views/HomeView.tsx";
+import SearchView from "./views/SearchView.tsx";
+import HistoryView from "./views/HistoryView.tsx";
+import { useTabs } from "./hooks/useTabs.ts";
+import { useSearchHistory } from "./hooks/useSearchHistory.ts";
+import { hostnameOf } from "./utils/url.ts";
+import { getCachedSearch, setCachedSearch } from "./utils/searchCache.ts";
+import type { SearchResult } from "./api/tavilySearch.ts";
+import type { Tab } from "./types.ts";
+import type { DarkModeControls } from "../../fjordranger/hooks/useDarkMode.ts";
+import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
 
-interface BrowserShellProps {
+interface BlueWatersProps {
   lock: LockControls;
   name: string;
   dark: DarkModeControls;
-  environment: Environment;
   onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
-export default function BrowserShell({
-  lock,
-  name,
-  dark: darkMode,
-  environment,
-  onChangeEnvironment,
-  onClearName,
-}: BrowserShellProps) {
+// coastal environment: search engine + browser
+export default function BlueWaters({ lock, name, dark: darkMode, onChangeEnvironment, onClearName }: BlueWatersProps) {
   const { tabs, activeTab, openTab, closeTab, setActiveId, updateTab } = useTabs();
   const { dark, toggle } = darkMode;
   const { history } = useSearchHistory();
 
   useEffect(() => {
-    const base = environment.name.toLowerCase();
-    document.title = activeTab.title !== "new tab" ? `${activeTab.title} — ${base}` : base;
-  }, [activeTab.title, environment.name]);
+    document.title = activeTab.title !== "new tab" ? `${activeTab.title} — blue waters` : "blue waters";
+  }, [activeTab.title]);
 
   function runSearch(query: string) {
     if (activeTab.mode === "search" && activeTab.query === query) {
@@ -86,7 +77,7 @@ export default function BrowserShell({
       <div className="flex items-center justify-center border-b border-slate-100 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex w-full max-w-2xl items-center gap-3">
           <button type="button" onClick={goHome} className="shrink-0">
-            <img src="./bluewaterslogo.png" alt="home" className="h-6 w-6" />
+            <img src="./bluewaters/logo.png" alt="home" className="h-6 w-6" />
           </button>
           <AddressBar
             value={activeTab.mode === "site" ? activeTab.url : activeTab.query}
@@ -121,7 +112,6 @@ export default function BrowserShell({
           lock={lock}
           isPrivate={activeTab.private}
           name={name}
-          environment={environment}
           onChangeEnvironment={onChangeEnvironment}
           onClearName={onClearName}
         />

@@ -1,8 +1,7 @@
 import SearchBar from "../components/SearchBar.tsx";
 import SettingsPanel from "../components/SettingsPanel.tsx";
-import type { LockControls } from "../hooks/useLock.ts";
-import type { Environment } from "../environments.ts";
-import { greeting } from "../utils/greeting.ts";
+import type { LockControls } from "../../../fjordranger/hooks/useLock.ts";
+import { greeting } from "../../../fjordranger/utils/greeting.ts";
 
 interface HomeViewProps {
   dark: boolean;
@@ -11,12 +10,11 @@ interface HomeViewProps {
   lock: LockControls;
   isPrivate: boolean;
   name: string;
-  environment: Environment;
   onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
-const GITHUB_URL = "https://github.com/RichardD242/blue-waters";
+const GITHUB_URL = "https://github.com/RichardD242/fjordranger";
 
 export default function HomeView({
   dark,
@@ -25,7 +23,6 @@ export default function HomeView({
   lock,
   isPrivate,
   name,
-  environment,
   onChangeEnvironment,
   onClearName,
 }: HomeViewProps) {
@@ -57,18 +54,14 @@ export default function HomeView({
           </p>
         )}
         <div className="flex items-center gap-5">
-          <img
-            src={environment.id === "white-highlands" ? "./whitehighlandslogo.png" : "./bluewaterslogo.png"}
-            alt=""
-            className="h-44 w-44"
-          />
+          <img src="./bluewaters/logo.png" alt="" className="h-44 w-44" />
           <span className="font-serif text-9xl text-[#2a3ce4]">
             {isPrivate ? (
               <>
-                <span className="underline">Private</span> {environment.privateName}
+                <span className="underline">Private</span> Waters
               </>
             ) : (
-              environment.name
+              "Blue Waters"
             )}
           </span>
         </div>
