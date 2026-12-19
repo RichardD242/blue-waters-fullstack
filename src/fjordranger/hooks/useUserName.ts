@@ -12,10 +12,16 @@ export function useUserName() {
         setNameState(trimmed);
     }
 
+    // skipping stores an empty name: the question is answered, greetings just leave the name out
+    function skipName() {
+        localStorage.setItem(STORAGE_KEY, "");
+        setNameState("");
+    }
+
     function clearName() {
         localStorage.removeItem(STORAGE_KEY);
         window.location.reload();
     }
 
-    return { name, hasName: name !== null, setName, clearName };
+    return { name, hasName: name !== null, setName, skipName, clearName };
 }

@@ -1,22 +1,22 @@
 import { useEffect, useState } from "react";
-import type { SearchResult } from "../api/tavilySearch.ts";
+import type { Bookmark } from "../types.ts";
 
 const STORAGE_KEY = "bluewaters:bookmarks";
 
-function readBookmarks(): SearchResult[] {
+function readBookmarks(): Bookmark[] {
   const raw = localStorage.getItem(STORAGE_KEY);
   if (!raw) {
     return [];
   }
   try {
-    return JSON.parse(raw) as SearchResult[];
+    return JSON.parse(raw) as Bookmark[];
   } catch {
     return [];
   }
 }
 
 export function useBookmarks() {
-  const [bookmarks, setBookmarks] = useState<SearchResult[]>(() => readBookmarks());
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => readBookmarks());
 
   useEffect(() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(bookmarks));
@@ -26,11 +26,11 @@ export function useBookmarks() {
     return bookmarks.some((bookmark) => bookmark.url === url);
   }
 
-  function toggleBookmark(result: SearchResult) {
+  function toggleBookmark(bookmark: Bookmark) {
     setBookmarks((current) =>
-      isBookmarked(result.url)
-        ? current.filter((bookmark) => bookmark.url !== result.url)
-        : [...current, result],
+      current.some((entry) => entry.url === bookmark.url)
+        ? current.filter((entry) => entry.url !== bookmark.url)
+        : [...current, { title: bookmark.title, url: bookmark.url }],
     );
   }
 

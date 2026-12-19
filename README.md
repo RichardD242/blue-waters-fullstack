@@ -5,12 +5,12 @@
 
 # fjord ranger
 
-one big personal browser with two environments to choose from, built as a standalone electron desktop app, using the tavily search api
+one big personal browser with two environments to choose from, built as a standalone electron desktop app. completely free: no paid api, no api key
 
 ## getting started
 
 1. the welcome screen greets you with **fjord ranger**, click "begin your journey here"
-2. tell it your name
+2. tell it your name (or skip)
 3. it greets you by the time of day ("Good Morning Andrew,") and asks you to choose your environment
 4. pick one of the two, fullscreen side by side, click the picture to enter
 
@@ -44,11 +44,10 @@ src/
 └── environments/
     ├── bluewaters/           coastal: search engine + browser
     │   ├── BlueWaters.tsx    the browser shell (tabs, address bar, views)
-    │   ├── api/              tavily search
-    │   ├── components/       address bar, tabs, results, bookmarks, settings…
-    │   ├── hooks/            tabs, history, bookmarks
-    │   ├── utils/            url helpers, search cache
-    │   └── views/            home, search, history
+    │   ├── components/       address bar, search bar, suggestions, tabs, page view, settings…
+    │   ├── hooks/            tabs, history, bookmarks, suggestions, search engine
+    │   ├── utils/            url helpers + search engines
+    │   └── views/            home, history, saved
     └── whitehighlands/       alpine: empty for now
         └── WhiteHighlands.tsx
 
@@ -57,18 +56,15 @@ public/
 ├── bluewaters/               logo, banner, preview
 └── whitehighlands/           logo + banner
 
-electron/                     desktop app: window, preload, tavily key handling
-api/                          serverless tavily proxy for web deploys
+electron/                     desktop app + backend: window, preload, live suggestions
 ```
 
 ## blue waters features
 
 ### search
-- web search powered by tavily, only fires on submit so it doesn't burn credits on every keystroke
-- results show the site's favicon, a breadcrumb of the url, the title and a short snippet
-- result count and how long the search took ("about 5 results (0.84 seconds)")
-- searches are cached locally, so repeating a search loads instantly and doesn't cost another credit
-- copy link button on every result
+- free, no api key: a search opens the search engine's own results page right inside the tab
+- choose your engine in settings: duckduckgo (default), startpage or ecosia
+- click any result and it opens in the same tab
 
 ### browsing
 - one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
@@ -78,25 +74,26 @@ api/                          serverless tavily proxy for web deploys
 
 ### tabs
 - open as many tabs as you want, each with its own search or site
-- tab icons show what's in each tab (home, search, site, history)
+- tab icons show what's in each tab (home, search, site, history, saved)
 - tabs are remembered and come back when you reopen the app
 
 ### private waters
 - private mode (the eye icon) opens a private tab with a dark look and a "private waters" home page
-- private tabs don't save search history, don't use or fill the search cache, and are never saved when you close the app
+- private tabs don't save search history, never ask for online suggestions, and are never saved when you close the app
 
 ### suggestions & history
-- suggestions while you type, pulled from your own search history, no api calls
+- suggestions while you type: your own history shows instantly, live duckduckgo suggestions follow right below (no key needed)
+- private tabs only use your local history
 - navigate suggestions with the arrow keys, enter to pick, escape to close
 - history page with your last 50 searches, click one to search it again
 - delete all history with one button (asks you to confirm first)
 
 ### bookmarks
-- star any result to save it
-- "saved" button on the results page shows all your bookmarks with a count, remove them anytime
+- star button next to the address bar saves the page you're on
+- saved button shows all your bookmarks, click one to open it, remove them anytime
 
 ### personal touches
-- asks for your name on first launch and greets you with good morning / afternoon / evening
+- asks for your name on first launch (skippable) and greets you with good morning / afternoon / evening
 - dark mode, follows your system theme by default and remembers your choice
 
 ### passcode lock
@@ -107,14 +104,16 @@ api/                          serverless tavily proxy for web deploys
 
 ### settings
 - dark mode toggle
+- search engine: duckduckgo / startpage / ecosia
 - forget my name
 - set / remove passcode and lock now
 - change environment, takes you back to the environment picker
 - clear all data wipes everything fjord ranger has stored (with confirmation)
 
 ### privacy & security
-- your tavily api key stays in electron's main process and is never bundled into the ui
-- all your data (history, bookmarks, tabs, settings) is stored locally on your machine, nothing goes to a server except the search itself
+- no accounts, no api keys, nothing to configure
+- all your data (history, bookmarks, tabs, settings) is stored locally on your machine
+- live suggestions go through electron's main process to duckduckgo, never in private tabs
 - websites run in a sandboxed webview with no access to node or the app
 
 ## tech stack
@@ -126,22 +125,16 @@ api/                          serverless tavily proxy for web deploys
 
 ## dev
 
-get a free tavily key at [tavily.com](https://tavily.com) and drop it into `.env`
-
-```
-TAVILY_API_KEY=your-key-here
-```
+no setup, no `.env`, no keys:
 
 ```bash
 npm install
 npm run electron:dev
 ```
 
-this boots the vite dev server and an electron window pointed at it, with live reload. the search request goes through electron's main process (`electron/main.cjs`), which attaches the tavily key server-side so it's never bundled into the ui.
+this boots the vite dev server and an electron window pointed at it, with live reload. electron's main process (`electron/main.cjs`) is the backend: it fetches the live suggestions from duckduckgo's free autocomplete and hands them to the ui.
 
-the free plan gives 1000 credits a day and each basic search costs 1 credit so search only fires on submit not on every keystroke to keep it cheap
-
-running `npm run dev` (plain vite, browser only) still works too — it falls back to the local `/api/tavily/search` proxy for search and a sandboxed iframe for site visits.
+running `npm run dev` (plain vite, browser only) still works for ui work, but without online suggestions, and many sites (search engines included) refuse to load in the browser's iframe.
 
 ## building an installable app
 

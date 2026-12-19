@@ -4,9 +4,10 @@ import { ArrowRight } from "lucide-react";
 
 interface NameScreenProps {
   onSubmit: (name: string) => void;
+  onSkip: () => void;
 }
 
-export default function NameScreen({ onSubmit }: NameScreenProps) {
+export default function NameScreen({ onSubmit, onSkip }: NameScreenProps) {
   const [value, setValue] = useState("");
 
   function handleSubmit(event: FormEvent) {
@@ -34,6 +35,13 @@ export default function NameScreen({ onSubmit }: NameScreenProps) {
         >
           continue
           <ArrowRight size={16} className="transition-transform duration-200 group-hover:translate-x-1" />
+        </button>
+        <button
+          type="button"
+          onClick={onSkip}
+          className="text-sm text-slate-400 underline-offset-4 transition-colors duration-150 hover:text-slate-600 hover:underline dark:text-slate-500 dark:hover:text-slate-300"
+        >
+          skip
         </button>
       </form>
     </main>

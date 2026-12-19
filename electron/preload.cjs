@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-contextBridge.exposeInMainWorld("blueWaters", {
+contextBridge.exposeInMainWorld("electron", {
   isElectron: true,
-  search: async (body) => ipcRenderer.invoke("tavily:search", body),
+  suggest: (query) => ipcRenderer.invoke("suggest", String(query)).catch(() => []),
 });

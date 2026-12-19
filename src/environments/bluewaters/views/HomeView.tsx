@@ -1,12 +1,17 @@
 import SearchBar from "../components/SearchBar.tsx";
 import SettingsPanel from "../components/SettingsPanel.tsx";
+import type { SearchEngine } from "../utils/url.ts";
 import type { LockControls } from "../../../fjordranger/hooks/useLock.ts";
 import { greeting } from "../../../fjordranger/utils/greeting.ts";
 
 interface HomeViewProps {
   dark: boolean;
   onToggleDark: () => void;
+  history: string[];
   onSearch: (query: string) => void;
+  onVisit: (url: string) => void;
+  engine: SearchEngine;
+  onChangeEngine: (engine: SearchEngine) => void;
   lock: LockControls;
   isPrivate: boolean;
   name: string;
@@ -19,7 +24,11 @@ const GITHUB_URL = "https://github.com/RichardD242/fjordranger";
 export default function HomeView({
   dark,
   onToggleDark,
+  history,
   onSearch,
+  onVisit,
+  engine,
+  onChangeEngine,
   lock,
   isPrivate,
   name,
@@ -44,13 +53,16 @@ export default function HomeView({
         dark={dark}
         onToggleDark={onToggleDark}
         lock={lock}
+        engine={engine}
+        onChangeEngine={onChangeEngine}
         onChangeEnvironment={onChangeEnvironment}
         onClearName={onClearName}
       />
       <div className="flex flex-col items-center gap-5">
         {!isPrivate && (
           <p className="text-lg text-slate-400 dark:text-slate-500">
-            {greeting().toLowerCase()}, {name}
+            {greeting().toLowerCase()}
+            {name ? `, ${name}` : ""}
           </p>
         )}
         <div className="flex items-center gap-5">
@@ -67,7 +79,7 @@ export default function HomeView({
         </div>
       </div>
       <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">the best low cortisol search engine</p>
-      <SearchBar onSearch={onSearch} />
+      <SearchBar history={history} isPrivate={isPrivate} onSearch={onSearch} onVisit={onVisit} />
     </main>
   );
 }

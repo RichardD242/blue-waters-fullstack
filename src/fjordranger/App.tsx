@@ -13,7 +13,7 @@ import WhiteHighlands from "../environments/whitehighlands/WhiteHighlands.tsx";
 // Fjord Ranger: lock -> welcome -> name -> pick an environment -> that environment
 export default function App() {
   const lock = useLock();
-  const { name, hasName, setName, clearName } = useUserName();
+  const { name, hasName, setName, skipName, clearName } = useUserName();
   const dark = useDarkMode();
   const env = useEnvironment();
   const [begun, setBegun] = useState(false);
@@ -23,7 +23,7 @@ export default function App() {
   }
 
   if (!hasName) {
-    return begun ? <NameScreen onSubmit={setName} /> : <IntroScreen onBegin={() => setBegun(true)} />;
+    return begun ? <NameScreen onSubmit={setName} onSkip={skipName} /> : <IntroScreen onBegin={() => setBegun(true)} />;
   }
 
   if (!env.environment) {

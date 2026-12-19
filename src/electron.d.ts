@@ -2,9 +2,10 @@ export {};
 
 declare global {
   interface Window {
-    blueWaters?: {
+    electron?: {
       isElectron: true;
-      search: (body: Record<string, unknown>) => Promise<{ status: number; body: string }>;
+      /** live search suggestions, always resolves (empty array on any error) */
+      suggest: (query: string) => Promise<string[]>;
     };
   }
 }

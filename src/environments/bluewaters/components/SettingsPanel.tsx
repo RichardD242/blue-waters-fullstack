@@ -2,16 +2,30 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { Compass, Lock, LockOpen, Moon, Settings, Sun, Trash2, UserX } from "lucide-react";
 import type { LockControls } from "../../../fjordranger/hooks/useLock.ts";
+import { SEARCH_ENGINES } from "../utils/url.ts";
+import type { SearchEngine } from "../utils/url.ts";
 
 interface SettingsPanelProps {
   dark: boolean;
   onToggleDark: () => void;
   lock: LockControls;
+  engine: SearchEngine;
+  onChangeEngine: (engine: SearchEngine) => void;
   onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
-export default function SettingsPanel({ dark, onToggleDark, lock, onChangeEnvironment, onClearName }: SettingsPanelProps) {
+const ENGINE_ORDER: SearchEngine[] = ["duckduckgo", "startpage", "ecosia"];
+
+export default function SettingsPanel({
+  dark,
+  onToggleDark,
+  lock,
+  engine,
+  onChangeEngine,
+  onChangeEnvironment,
+  onClearName,
+}: SettingsPanelProps) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [pin, setPin] = useState("");
@@ -88,6 +102,27 @@ export default function SettingsPanel({ dark, onToggleDark, lock, onChangeEnviro
               />
             </span>
           </button>
+
+          <div className="px-3 py-2">
+            <p className="text-sm text-slate-600 dark:text-slate-300">search engine</p>
+            <div className="mt-2 flex gap-1 rounded-full bg-slate-100 p-0.5 dark:bg-slate-900">
+              {ENGINE_ORDER.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onChangeEngine(id)}
+                  aria-pressed={engine === id}
+                  className={
+                    engine === id
+                      ? "flex-1 rounded-full bg-[#2a3ce4] px-2 py-1 text-xs text-white transition-colors duration-150"
+                      : "flex-1 rounded-full px-2 py-1 text-xs text-slate-500 transition-colors duration-150 hover:text-[#2a3ce4] dark:text-slate-400"
+                  }
+                >
+                  {SEARCH_ENGINES[id].label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <button
             type="button"

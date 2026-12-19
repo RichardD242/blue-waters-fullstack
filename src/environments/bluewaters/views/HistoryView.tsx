@@ -1,13 +1,12 @@
 import { Trash2 } from "lucide-react";
-import { useSearchHistory } from "../hooks/useSearchHistory.ts";
 
 interface HistoryViewProps {
+  history: string[];
+  clearHistory: () => void;
   onSearch: (query: string) => void;
 }
 
-export default function HistoryView({ onSearch }: HistoryViewProps) {
-  const { history, clearHistory } = useSearchHistory();
-
+export default function HistoryView({ history, clearHistory, onSearch }: HistoryViewProps) {
   function handleClear() {
     if (window.confirm("delete all search history?")) {
       clearHistory();

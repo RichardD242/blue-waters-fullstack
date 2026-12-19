@@ -1,15 +1,16 @@
-import type { SearchResult } from "../api/tavilySearch.ts";
+import type { Bookmark } from "../types.ts";
 
 interface BookmarksPanelProps {
-  bookmarks: SearchResult[];
-  onRemove: (result: SearchResult) => void;
+  bookmarks: Bookmark[];
+  onOpen: (url: string) => void;
+  onRemove: (bookmark: Bookmark) => void;
 }
 
-export default function BookmarksPanel({ bookmarks, onRemove }: BookmarksPanelProps) {
+export default function BookmarksPanel({ bookmarks, onOpen, onRemove }: BookmarksPanelProps) {
   return (
-    <div className="w-full max-w-2xl border-b border-slate-100 bg-slate-50 px-4 py-6 dark:border-slate-800 dark:bg-slate-800/60">
+    <div className="w-full max-w-2xl rounded-2xl bg-slate-50 px-4 py-6 dark:bg-slate-800/60">
       {bookmarks.length === 0 ? (
-        <p className="text-sm text-slate-400 dark:text-slate-500">nothing saved yet star a result to keep it here</p>
+        <p className="text-sm text-slate-400 dark:text-slate-500">nothing saved yet star a page to keep it here</p>
       ) : (
         <ul className="space-y-1">
           {bookmarks.map((bookmark) => (
@@ -17,16 +18,11 @@ export default function BookmarksPanel({ bookmarks, onRemove }: BookmarksPanelPr
               key={bookmark.url}
               className="flex items-start justify-between gap-4 rounded-2xl px-3 py-3 transition-colors duration-150 hover:bg-white dark:hover:bg-slate-900"
             >
-              <div>
-                <a
-                  href={bookmark.url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[#2a3ce4] hover:underline"
-                >
+              <div className="min-w-0">
+                <button type="button" onClick={() => onOpen(bookmark.url)} className="text-left text-[#2a3ce4] hover:underline">
                   {bookmark.title}
-                </a>
-                <p className="text-sm text-slate-400 dark:text-slate-500">{bookmark.url}</p>
+                </button>
+                <p className="truncate text-sm text-slate-400 dark:text-slate-500">{bookmark.url}</p>
               </div>
               <button
                 type="button"

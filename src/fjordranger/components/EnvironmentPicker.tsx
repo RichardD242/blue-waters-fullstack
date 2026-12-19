@@ -73,7 +73,8 @@ export default function EnvironmentPicker({ name, onChoose }: EnvironmentPickerP
     <main className="flex h-screen flex-col bg-white dark:bg-slate-900">
       <header className="px-8 pb-2 pt-8 text-center">
         <p className="font-serif text-3xl text-slate-900 dark:text-slate-100">
-          {greeting()} {name},
+          {greeting()}
+          {name ? ` ${name}` : ""},
         </p>
         <p className="mt-1 text-lg text-slate-500 dark:text-slate-400">please choose your environment</p>
       </header>

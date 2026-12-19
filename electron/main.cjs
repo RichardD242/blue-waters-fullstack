@@ -1,18 +1,5 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const path = require("node:path");
-const fs = require("node:fs");
-
-if (!app.isPackaged) {
-  const envPath = path.join(__dirname, "..", ".env");
-  if (fs.existsSync(envPath)) {
-    for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-      const match = line.match(/^\s*([\w.-]+)\s*=\s*(.*)?\s*$/);
-      if (match && !process.env[match[1]]) {
-        process.env[match[1]] = match[2] ?? "";
-      }
-    }
-  }
-}
 
 const DEV_SERVER_URL = process.env.ELECTRON_START_URL;
 
@@ -53,18 +40,27 @@ function createWindow() {
   });
 }
 
-ipcMain.handle("tavily:search", async (_event, body) => {
-  const response = await fetch("https://api.tavily.com/search", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${process.env.TAVILY_API_KEY ?? ""}`,
-    },
-    body: JSON.stringify(body),
-  });
+// Live search suggestions from DuckDuckGo's free autocomplete (no key needed).
+// Response shape: ["query", ["s1", "s2", ...]]. Any failure or timeout -> [].
+const SUGGEST_TIMEOUT_MS = 2000;
+const SUGGEST_LIMIT = 6;
 
-  const text = await response.text();
-  return { status: response.status, body: text };
+ipcMain.handle("suggest", async (_event, query) => {
+  try {
+    if (typeof query !== "string") return [];
+    const trimmed = query.trim().slice(0, 200);
+    if (!trimmed) return [];
+
+    const url = `https://ac.duckduckgo.com/ac/?q=${encodeURIComponent(trimmed)}&type=list&kl=at-de`;
+    const response = await fetch(url, { signal: AbortSignal.timeout(SUGGEST_TIMEOUT_MS) });
+    if (!response.ok) return [];
+
+    const data = await response.json();
+    if (!Array.isArray(data) || !Array.isArray(data[1])) return [];
+    return data[1].filter((item) => typeof item === "string").slice(0, SUGGEST_LIMIT);
+  } catch {
+    return [];
+  }
 });
 
 app.whenReady().then(() => {

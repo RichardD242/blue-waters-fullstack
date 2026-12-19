@@ -1,4 +1,4 @@
-import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff } from "lucide-react";
+import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff, Bookmark } from "lucide-react";
 import type { Tab } from "../types.ts";
 
 interface TabBarProps {
@@ -11,9 +11,9 @@ interface TabBarProps {
 
 function iconFor(tab: Tab) {
   if (tab.private) return EyeOff;
-  if (tab.mode === "site") return Globe;
-  if (tab.mode === "search") return SearchIcon;
+  if (tab.mode === "site") return tab.query ? SearchIcon : Globe;
   if (tab.mode === "history") return Clock;
+  if (tab.mode === "saved") return Bookmark;
   return HomeIcon;
 }
 
