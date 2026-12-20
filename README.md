@@ -31,7 +31,7 @@ personal search engine and browser, the original fjord ranger environment
 the second environment, empty for now, its own look is coming
 
 
-## modes
+## modes ------ work needed
 
 classic enviroments (white highlands, blue waters) for private commercial use
 classified "enviroments" or modes:
