@@ -30,6 +30,21 @@ personal search engine and browser, the original fjord ranger environment
 
 the second environment, empty for now, its own look is coming
 
+
+## modes
+
+classic enviroments (white highlands, blue waters) for private commercial use
+classified "enviroments" or modes:
+
+
+![military mode](public/militarymodebanner.png)
+### Military Mode (MM setting for short) - Designed for maximum privacy and reliability
+first mode, tracks absolutely nothing and works smoothly
+
+![offroad mode](public/offroadmodebanner.png)
+### Offroad Mode - offline browser
+second mode, designed for offline usage
+
 ## project structure
 
 ```
