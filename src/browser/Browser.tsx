@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { History, EyeOff, Download, Check, WifiOff, Loader2 } from "lucide-react";
+import { History, EyeOff, Download, Check, WifiOff, Loader2, Home } from "lucide-react";
 import TabBar from "./components/TabBar.tsx";
 import AddressBar from "./components/AddressBar.tsx";
 import SiteFrame from "./components/SiteFrame.tsx";
@@ -17,7 +17,6 @@ import type { BrowserTheme } from "./theme.ts";
 import type { OfflinePage, SearchResult, Tab } from "./types.ts";
 import type { DarkModeControls } from "../fjordranger/hooks/useDarkMode.ts";
 import type { LockControls } from "../fjordranger/hooks/useLock.ts";
-import { MODES } from "../fjordranger/modes.ts";
 import type { Mode } from "../fjordranger/modes.ts";
 
 interface BrowserProps {
@@ -129,15 +128,18 @@ export default function Browser({
   // websites: military mode and private tabs get their own in-memory session
   const partition = military ? "military" : activeTab.private ? "private" : undefined;
   const canSaveOffline = offroad && activeTab.mode === "site" && /^https?:/i.test(activeTab.url);
-  const modeInfo = MODES[mode];
 
   return (
-    <div className={`${theme.className} flex min-h-screen flex-col bg-white dark:bg-slate-900`}>
+    <div className={`${theme.className} ${theme.forceDark ? "dark" : ""} flex min-h-screen flex-col bg-white dark:bg-slate-900`}>
       <TabBar tabs={tabs} activeId={activeTab.id} onSelect={setActiveId} onClose={closeTab} onNew={() => openTab("home")} />
       <div className="flex items-center justify-center border-b border-slate-100 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex w-full max-w-2xl items-center gap-3">
-          <button type="button" onClick={goHome} className="shrink-0">
-            <img src={theme.logo} alt="home" className={theme.invertLogoInDark ? "h-6 w-6 dark:invert" : "h-6 w-6"} />
+          <button type="button" onClick={goHome} aria-label="home" className="shrink-0 text-slate-300 transition-colors duration-150 hover:text-(--accent)">
+            {theme.logo ? (
+              <img src={theme.logo} alt="home" className={theme.invertLogoInDark ? "h-6 w-6 dark:invert" : "h-6 w-6"} />
+            ) : (
+              <Home size={20} />
+            )}
           </button>
           <AddressBar
             value={activeTab.mode === "site" ? (activeTab.url.startsWith("file:") ? activeTab.title : activeTab.url) : activeTab.query}
@@ -146,15 +148,6 @@ export default function Browser({
             onSearch={runSearch}
             onVisit={runVisit}
           />
-          {modeInfo.short && (
-            <span
-              title={`${modeInfo.label} mode: ${modeInfo.description}`}
-              style={{ backgroundColor: modeInfo.color }}
-              className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold tracking-wide text-white"
-            >
-              {modeInfo.short}
-            </span>
-          )}
           {offroad && (
             <>
               <button

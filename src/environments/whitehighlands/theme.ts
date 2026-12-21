@@ -9,5 +9,6 @@ export const WHITE_HIGHLANDS: BrowserTheme = {
   logo: "./whitehighlands/logo.png",
   invertLogoInDark: true,
   tagline: "quiet search above the treeline",
+  forceDark: false,
   storagePrefix: "whitehighlands:",
 };

@@ -59,6 +59,7 @@ export default function HomeView({
       </nav>
       <SettingsPanel
         dark={dark}
+        forcedDark={theme.forceDark}
         onToggleDark={onToggleDark}
         lock={lock}
         mode={mode}
@@ -69,26 +70,33 @@ export default function HomeView({
         onClearName={onClearName}
       />
       <div className="flex flex-col items-center gap-5">
-        {!isPrivate && (
+        {!isPrivate && theme.logo && (
           <p className="text-lg text-slate-400 dark:text-slate-500">
             {greeting().toLowerCase()}
             {name ? `, ${name}` : ""}
           </p>
         )}
-        <div className="flex items-center gap-5">
-          <img src={theme.logo} alt="" className={theme.invertLogoInDark ? "h-44 w-44 dark:invert" : "h-44 w-44"} />
-          <span className="font-serif text-9xl text-(--accent)">
-            {isPrivate ? (
-              <>
-                <span className="underline">Private</span> {theme.privateName}
-              </>
-            ) : (
-              theme.name
-            )}
-          </span>
-        </div>
+        {theme.logo ? (
+          <div className="flex items-center gap-5">
+            <img src={theme.logo} alt="" className={theme.invertLogoInDark ? "h-44 w-44 dark:invert" : "h-44 w-44"} />
+            <span className="font-serif text-9xl text-(--accent)">
+              {isPrivate ? (
+                <>
+                  <span className="underline">Private</span> {theme.privateName}
+                </>
+              ) : (
+                theme.name
+              )}
+            </span>
+          </div>
+        ) : (
+          // modes: no logo, just the name in the big Fjord Ranger lettering
+          <h1 className="display-title whitespace-nowrap text-center text-slate-100" style={{ fontSize: "min(200px, 13vw)" }}>
+            {isPrivate ? `Private ${theme.privateName}` : theme.name}
+          </h1>
+        )}
       </div>
-      <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">{theme.tagline}</p>
+      {theme.tagline && <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">{theme.tagline}</p>}
       <SearchBar history={history} allowOnline={!isPrivate && mode !== "military"} onSearch={onSearch} onVisit={onVisit} />
     </main>
   );

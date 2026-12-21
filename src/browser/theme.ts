@@ -1,15 +1,19 @@
-// What makes an environment look like itself. The browser is the same for all of them.
+// How the browser looks: an environment (blue waters, white highlands) or a mode (military, offroad).
+// The browser itself is the same for all of them.
 export interface BrowserTheme {
-  id: "blue-waters" | "white-highlands";
-  /** css class that sets --accent etc. (see index.css) */
+  id: "blue-waters" | "white-highlands" | "military" | "offroad";
+  /** css class that sets --accent etc. and the grey scale (see index.css) */
   className: string;
   name: string;
   /** shown as "Private <privateName>" on private tabs */
   privateName: string;
-  logo: string;
+  /** null = no logo, the name alone in the big Fjord Ranger lettering */
+  logo: string | null;
   /** home page logo needs inverting in dark mode (black logos) */
   invertLogoInDark: boolean;
   tagline: string;
-  /** localStorage prefix, so every environment keeps its own history, tabs and bookmarks */
+  /** always dark, whatever the dark mode setting says */
+  forceDark: boolean;
+  /** localStorage prefix, so every environment / mode keeps its own history, tabs and bookmarks */
   storagePrefix: string;
 }

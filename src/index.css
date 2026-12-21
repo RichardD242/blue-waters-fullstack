@@ -42,6 +42,68 @@ html {
   --accent-contrast: #18191c;
 }
 
+/* ---------- mode themes (always dark, override the environment completely) ---------- */
+
+/* military: carbon / steel — #141719 #1C2022 #292F32 #626D70 #A1ADB3 */
+.theme-military {
+  --accent: #a1adb3;
+  --accent-hover: #c0c9cd;
+  --accent-contrast: #141719;
+
+  --color-slate-50: #eef1f2;
+  --color-slate-100: #dde3e5;
+  --color-slate-200: #c0c9cd;
+  --color-slate-300: #a1adb3;
+  --color-slate-400: #818c90;
+  --color-slate-500: #626d70;
+  --color-slate-600: #454e51;
+  --color-slate-700: #292f32;
+  --color-slate-800: #1c2022;
+  --color-slate-900: #141719;
+  --color-slate-950: #0e1011;
+}
+
+/* offroad: technical / alpine — #252B30 #39434A #4C5962 #A9B6BA #E1E6E4 */
+.theme-offroad {
+  --accent: #e1e6e4;
+  --accent-hover: #ffffff;
+  --accent-contrast: #252b30;
+
+  --color-slate-50: #eef1f0;
+  --color-slate-100: #e1e6e4;
+  --color-slate-200: #d0d8d8;
+  --color-slate-300: #bcc7c9;
+  --color-slate-400: #a9b6ba;
+  --color-slate-500: #7d8a91;
+  --color-slate-600: #5f6c75;
+  --color-slate-700: #4c5962;
+  --color-slate-800: #39434a;
+  --color-slate-900: #252b30;
+  --color-slate-950: #1b2024;
+}
+
+/* native scrollbars and form controls follow the dark palettes */
+.dark {
+  color-scheme: dark;
+}
+
+/* themed scrollbars (thin, in the palette's greys) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-slate-300) transparent;
+}
+.dark,
+.dark * {
+  scrollbar-color: var(--color-slate-700) transparent;
+}
+
+/* the big Fjord Ranger lettering (PT Serif, tracking -138) */
+.display-title {
+  font-family: "PT Serif", Georgia, serif;
+  letter-spacing: -0.138em;
+  line-height: 1;
+}
+
 ::selection {
   background-color: color-mix(in srgb, var(--accent) 25%, transparent);
 }

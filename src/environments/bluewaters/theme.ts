@@ -9,5 +9,6 @@ export const BLUE_WATERS: BrowserTheme = {
   logo: "./bluewaters/logo.png",
   invertLogoInDark: false,
   tagline: "the best low cortisol search engine",
+  forceDark: false,
   storagePrefix: "bluewaters:", // unchanged, so existing history/tabs/bookmarks stay
 };

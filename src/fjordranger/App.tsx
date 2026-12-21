@@ -11,6 +11,8 @@ import { useMode } from "./hooks/useMode.ts";
 import Browser from "../browser/Browser.tsx";
 import { BLUE_WATERS } from "../environments/bluewaters/theme.ts";
 import { WHITE_HIGHLANDS } from "../environments/whitehighlands/theme.ts";
+import { MILITARY } from "../modes/military/theme.ts";
+import { OFFROAD } from "../modes/offroad/theme.ts";
 
 // Fjord Ranger: lock -> welcome -> name -> pick an environment -> that environment
 export default function App() {
@@ -33,7 +35,9 @@ export default function App() {
     return <EnvironmentPicker name={name as string} onChoose={env.choose} />;
   }
 
-  const theme = env.environment.id === "white-highlands" ? WHITE_HIGHLANDS : BLUE_WATERS;
+  // a mode replaces the environment's look completely; without one the environment's design is used
+  const theme =
+    mode === "military" ? MILITARY : mode === "offroad" ? OFFROAD : env.environment.id === "white-highlands" ? WHITE_HIGHLANDS : BLUE_WATERS;
 
   return (
     <Browser

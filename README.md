@@ -32,13 +32,13 @@ the same browser as blue waters in a dark graphite / charcoal palette with its o
 
 ## modes
 
-classic environments (white highlands, blue waters) for private commercial use. on top of that, a mode can be picked in settings → mode, and it works in every environment:
+classic environments (white highlands, blue waters) for private commercial use. on top of that, a mode can be picked in settings → mode. a mode replaces the environment's look completely: its own palette, always dark, no logo, just its name in the big fjord ranger lettering (pt serif). switching back to standard brings your environment's design back
 
 | mode | what it does |
 |---|---|
-| normal | a regular browser: history, tabs and bookmarks are saved on this computer |
-| military (MM) | leaves no traces, see below |
-| offroad (OR) | offline use, see below |
+| standard | a regular browser in your environment's design: history, tabs and bookmarks are saved on this computer |
+| military (MM) | leaves no traces · palette carbon / steel `#141719 #1C2022 #292F32 #626D70 #A1ADB3` |
+| offroad (OR) | offline use · palette technical / alpine `#252B30 #39434A #4C5962 #A9B6BA #E1E6E4` |
 
 ![military mode](public/modes/military-banner.png)
 ### Military Mode (MM setting for short) - Designed for maximum privacy and reliability
@@ -49,7 +49,6 @@ first mode, tracks absolutely nothing and works smoothly:
 - no online suggestions, typing never leaves the computer
 - searches are never cached, result favicons aren't loaded
 - every site gets "do not track" + global privacy control, and all permission requests (camera, microphone, location, notifications…) are denied
-- a green **MM** badge next to the address bar shows it's on
 
 ![offroad mode](public/modes/offroad-banner.png)
 ### Offroad Mode - offline browser
@@ -58,7 +57,7 @@ second mode, designed for offline usage (hikers, field work):
 - a download button next to the address bar saves the page you're on to this computer (one file per page)
 - the offline pages list (wifi-off button) shows everything saved, searchable, opens without internet, delete anytime
 - searching without a connection tells you you're offline and points to your saved pages
-- a rust **OR** badge next to the address bar shows it's on
+- keeps its own history, tabs and bookmarks, separate from the environments
 
 ## project structure
 
@@ -83,7 +82,10 @@ src/
 ├── environments/
 │   ├── bluewaters/theme.ts   coastal: blue
 │   └── whitehighlands/theme.ts  alpine: graphite
-└── index.css                 colour palettes per environment
+├── modes/
+│   ├── military/theme.ts     carbon / steel
+│   └── offroad/theme.ts      technical / alpine
+└── index.css                 colour palettes per environment and mode
 
 public/
 ├── fjordranger/              logo + banner
@@ -141,7 +143,8 @@ electron/                     desktop app + backend: window, sessions, search, s
 - lock now button, and remove passcode (with confirmation)
 
 ### settings
-- dark mode toggle
+- a full settings window with sections: mode, appearance, search, security, profile, data
+- dark mode toggle (modes always use their own dark palette)
 - open full search on: duckduckgo / startpage / ecosia
 - forget my name
 - set / remove passcode and lock now
