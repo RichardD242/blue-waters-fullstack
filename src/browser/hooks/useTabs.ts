@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { SearchResult, Tab, TabMode } from "../types.ts";
 import { queryFromSearchUrl } from "../utils/url.ts";
+import type { Store } from "../storage.ts";
 
-const TABS_KEY = "bluewaters:tabs";
-const ACTIVE_KEY = "bluewaters:active-tab";
+const TABS_KEY = "tabs";
+const ACTIVE_KEY = "active-tab";
 
 function createTab(mode: TabMode = "home", isPrivate = false): Tab {
   return {
@@ -18,7 +19,7 @@ function createTab(mode: TabMode = "home", isPrivate = false): Tab {
   };
 }
 
-const MODES: TabMode[] = ["home", "search", "history", "site"];
+const MODES: TabMode[] = ["home", "search", "history", "site", "offline"];
 
 // saved tabs may come from older versions of the app
 type StoredTab = Omit<Partial<Tab>, "mode"> & { mode?: string; results?: SearchResult[] | null };
@@ -46,36 +47,28 @@ function normalizeTab(raw: StoredTab): Tab {
   return tab;
 }
 
-function readTabs(): Tab[] {
-  const raw = localStorage.getItem(TABS_KEY);
-  if (!raw) {
-    return [createTab()];
-  }
-  try {
-    const parsed = (JSON.parse(raw) as StoredTab[]).map(normalizeTab);
-    return parsed.length > 0 ? parsed : [createTab()];
-  } catch {
-    return [createTab()];
-  }
+function readTabs(store: Store): Tab[] {
+  const raw = store.read<StoredTab[]>(TABS_KEY, []);
+  const parsed = Array.isArray(raw) ? raw.map(normalizeTab) : [];
+  return parsed.length > 0 ? parsed : [createTab()];
 }
 
-function readActiveId(tabs: Tab[]): string {
-  const raw = localStorage.getItem(ACTIVE_KEY);
-  return raw && tabs.some((tab) => tab.id === raw) ? raw : tabs[0].id;
+function readActiveId(store: Store, tabs: Tab[]): string {
+  const raw = store.read<unknown>(ACTIVE_KEY, null);
+  return typeof raw === "string" && tabs.some((tab) => tab.id === raw) ? raw : tabs[0].id;
 }
 
-export function useTabs() {
-  const [tabs, setTabs] = useState<Tab[]>(() => readTabs());
-  const [activeId, setActiveId] = useState<string>(() => readActiveId(tabs));
+export function useTabs(store: Store) {
+  const [tabs, setTabs] = useState<Tab[]>(() => readTabs(store));
+  const [activeId, setActiveId] = useState<string>(() => readActiveId(store, tabs));
 
   useEffect(() => {
-    const persisted = tabs.filter((tab) => !tab.private);
-    localStorage.setItem(TABS_KEY, JSON.stringify(persisted));
-  }, [tabs]);
+    store.write(TABS_KEY, tabs.filter((tab) => !tab.private));
+  }, [tabs, store]);
 
   useEffect(() => {
-    localStorage.setItem(ACTIVE_KEY, activeId);
-  }, [activeId]);
+    store.write(ACTIVE_KEY, activeId);
+  }, [activeId, store]);
 
   function openTab(mode: TabMode = "home", isPrivate = false) {
     const tab = createTab(mode, isPrivate);

@@ -1,4 +1,4 @@
-import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff } from "lucide-react";
+import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff, WifiOff } from "lucide-react";
 import type { Tab } from "../types.ts";
 
 interface TabBarProps {
@@ -14,6 +14,7 @@ function iconFor(tab: Tab) {
   if (tab.mode === "site") return Globe;
   if (tab.mode === "search") return SearchIcon;
   if (tab.mode === "history") return Clock;
+  if (tab.mode === "offline") return WifiOff;
   return HomeIcon;
 }
 
@@ -56,7 +57,7 @@ export default function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Tab
         type="button"
         onClick={onNew}
         aria-label="new tab"
-        className="ml-1 flex shrink-0 items-center justify-center rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-[#2a3ce4] dark:text-slate-500 dark:hover:bg-slate-800"
+        className="ml-1 flex shrink-0 items-center justify-center rounded-full p-1.5 text-slate-400 hover:bg-slate-100 hover:text-(--accent) dark:text-slate-500 dark:hover:bg-slate-800"
       >
         <Plus size={16} />
       </button>

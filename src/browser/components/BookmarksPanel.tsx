@@ -25,7 +25,7 @@ export default function BookmarksPanel({ bookmarks, onOpen, onRemove }: Bookmark
                     event.preventDefault();
                     onOpen(bookmark.url);
                   }}
-                  className="text-[#2a3ce4] hover:underline"
+                  className="text-(--accent) hover:underline"
                 >
                   {bookmark.title}
                 </a>
@@ -34,7 +34,7 @@ export default function BookmarksPanel({ bookmarks, onOpen, onRemove }: Bookmark
               <button
                 type="button"
                 onClick={() => onRemove(bookmark)}
-                className="shrink-0 text-sm text-slate-300 transition-colors duration-150 hover:text-[#2a3ce4] dark:text-slate-600"
+                className="shrink-0 text-sm text-slate-300 transition-colors duration-150 hover:text-(--accent) dark:text-slate-600"
               >
                 remove
               </button>

@@ -8,6 +8,8 @@ interface ResultsListProps {
   isBookmarked: (url: string) => boolean;
   onToggleBookmark: (result: SearchResult) => void;
   onOpen: (url: string) => void;
+  showFavicons?: boolean;
+  showBookmark?: boolean;
 }
 
 const SNIPPET_LENGTH = 160;
@@ -39,7 +41,7 @@ function favicon(url: string): string {
   return `https://icons.duckduckgo.com/ip3/${hostname(url)}.ico`;
 }
 
-export default function ResultsList({ results, isBookmarked, onToggleBookmark, onOpen }: ResultsListProps) {
+export default function ResultsList({ results, isBookmarked, onToggleBookmark, onOpen, showFavicons = true, showBookmark = true }: ResultsListProps) {
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   if (results.length === 0) {
@@ -66,13 +68,13 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
         >
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <img src={favicon(result.url)} alt="" className="h-4 w-4 rounded-sm" />
+              {showFavicons && <img src={favicon(result.url)} alt="" className="h-4 w-4 rounded-sm" />}
               <p className="truncate text-sm text-slate-500 dark:text-slate-400">{breadcrumb(result.url)}</p>
             </div>
             <a
               href={result.url}
               onClick={(event) => handleOpen(event, result.url)}
-              className="text-lg text-[#2a3ce4] hover:underline"
+              className="text-lg text-(--accent) hover:underline"
             >
               {result.title}
             </a>
@@ -83,22 +85,24 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
               type="button"
               onClick={() => handleCopy(result.url)}
               aria-label="copy link"
-              className="text-slate-200 transition-colors duration-150 hover:text-[#2a3ce4] dark:text-slate-700"
+              className="text-slate-200 transition-colors duration-150 hover:text-(--accent) dark:text-slate-700"
             >
               {copiedUrl === result.url ? <Check size={18} /> : <Copy size={18} />}
             </button>
+            {showBookmark && (
             <button
               type="button"
               onClick={() => onToggleBookmark(result)}
               aria-label={isBookmarked(result.url) ? "remove bookmark" : "save bookmark"}
               className={
                 isBookmarked(result.url)
-                  ? "text-[#2a3ce4] transition-colors duration-150"
-                  : "text-slate-200 transition-colors duration-150 hover:text-[#2a3ce4] dark:text-slate-700"
+                  ? "text-(--accent) transition-colors duration-150"
+                  : "text-slate-200 transition-colors duration-150 hover:text-(--accent) dark:text-slate-700"
               }
             >
               <Star size={20} fill={isBookmarked(result.url) ? "currentColor" : "none"} />
             </button>
+            )}
           </div>
         </li>
       ))}

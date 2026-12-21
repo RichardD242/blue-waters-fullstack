@@ -5,11 +5,15 @@ interface SiteFrameProps {
   url: string;
   /** called when the page navigates by itself (clicking a result, a link, …) */
   onNavigate: (url: string) => void;
+  /** website session: undefined = normal, "military" / "private" = in-memory, wiped */
+  partition?: string;
+  /** the page's webContents id (used to save it for offline reading) */
+  onReady?: (webContentsId: number) => void;
 }
 
 const isElectron = Boolean(window.electron);
 
-export default function SiteFrame({ url, onNavigate }: SiteFrameProps) {
+export default function SiteFrame({ url, onNavigate, partition, onReady }: SiteFrameProps) {
   const [slow, setSlow] = useState(false);
   const [initialUrl] = useState(url);
   const webviewRef = useRef<HTMLWebViewElement | null>(null);
@@ -17,6 +21,8 @@ export default function SiteFrame({ url, onNavigate }: SiteFrameProps) {
   const currentUrlRef = useRef(url);
   const onNavigateRef = useRef(onNavigate);
   onNavigateRef.current = onNavigate;
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
 
   // load a new url only when it comes from us (address bar, search), not from the page itself
   useEffect(() => {
@@ -28,6 +34,8 @@ export default function SiteFrame({ url, onNavigate }: SiteFrameProps) {
 
   useEffect(() => {
     setSlow(false);
+    // saved offline pages (file:) load from disk, the "taking a while" hint makes no sense there
+    if (!/^https?:/i.test(url)) return;
     const timer = setTimeout(() => setSlow(true), 3500);
     return () => clearTimeout(timer);
   }, [url]);
@@ -38,6 +46,13 @@ export default function SiteFrame({ url, onNavigate }: SiteFrameProps) {
       return;
     }
     const onStop = () => setSlow(false);
+    const onDomReady = () => {
+      try {
+        onReadyRef.current?.(node.getWebContentsId());
+      } catch {
+        // not attached yet
+      }
+    };
     const onNav = (event: Electron.DidNavigateEvent) => {
       currentUrlRef.current = event.url;
       onNavigateRef.current(event.url);
@@ -48,10 +63,12 @@ export default function SiteFrame({ url, onNavigate }: SiteFrameProps) {
       onNavigateRef.current(event.url);
     };
     node.addEventListener("did-stop-loading", onStop);
+    node.addEventListener("dom-ready", onDomReady);
     node.addEventListener("did-navigate", onNav);
     node.addEventListener("did-navigate-in-page", onNavInPage);
     return () => {
       node.removeEventListener("did-stop-loading", onStop);
+      node.removeEventListener("dom-ready", onDomReady);
       node.removeEventListener("did-navigate", onNav);
       node.removeEventListener("did-navigate-in-page", onNavInPage);
     };
@@ -72,7 +89,7 @@ export default function SiteFrame({ url, onNavigate }: SiteFrameProps) {
         </div>
       )}
       {isElectron ? (
-        <webview ref={webviewRef} src={initialUrl} className="w-full flex-1 border-0" allowpopups />
+        <webview ref={webviewRef} src={initialUrl} partition={partition} className="w-full flex-1 border-0" allowpopups />
       ) : (
         <iframe
           src={url}

@@ -110,25 +110,29 @@ async function fetchResults(query) {
   return { status: "ok", results: parseResults(html) };
 }
 
-/** always resolves: { status: "ok" | "blocked" | "error", results: [{ title, url, description }] } */
-async function search(rawQuery) {
+/**
+ * always resolves: { status: "ok" | "blocked" | "error", results: [{ title, url, description }] }
+ * options.cache = false (military mode): never read from or write to the cache
+ */
+async function search(rawQuery, options = {}) {
+  const useCache = options.cache !== false;
   const query = typeof rawQuery === "string" ? rawQuery.trim().slice(0, 300) : "";
   if (!query) return { status: "ok", results: [] };
 
   const key = query.toLowerCase();
-  const cached = cache.get(key);
+  const cached = useCache ? cache.get(key) : null;
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return { status: "ok", results: cached.results, cached: true };
   }
   if (Date.now() < blockedUntil) return { status: "blocked", results: [] };
-  if (inFlight.has(key)) return inFlight.get(key);
+  if (useCache && inFlight.has(key)) return inFlight.get(key);
 
   // one request at a time
   const run = queue.then(async () => {
     try {
       if (Date.now() < blockedUntil) return { status: "blocked", results: [] };
       const result = await fetchResults(query);
-      if (result.status === "ok") {
+      if (result.status === "ok" && useCache) {
         cache.set(key, { at: Date.now(), results: result.results });
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
       }
@@ -138,8 +142,10 @@ async function search(rawQuery) {
     }
   });
   queue = run.catch(() => {});
-  inFlight.set(key, run);
-  run.finally(() => inFlight.delete(key));
+  if (useCache) {
+    inFlight.set(key, run);
+    run.finally(() => inFlight.delete(key));
+  }
   return run;
 }
 

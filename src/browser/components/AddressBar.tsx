@@ -7,14 +7,14 @@ import SuggestionList from "./SuggestionList.tsx";
 interface AddressBarProps {
   value: string;
   history: string[];
-  isPrivate: boolean;
+  allowOnline: boolean;
   onSearch: (query: string) => void;
   onVisit: (url: string) => void;
 }
 
-export default function AddressBar({ value, history, isPrivate, onSearch, onVisit }: AddressBarProps) {
+export default function AddressBar({ value, history, allowOnline, onSearch, onVisit }: AddressBarProps) {
   const [input, setInput] = useState(value);
-  const box = useSuggestionBox({ input, history, isPrivate, onSearch, onVisit });
+  const box = useSuggestionBox({ input, history, allowOnline, onSearch, onVisit });
 
   useEffect(() => {
     setInput(value);
@@ -45,7 +45,7 @@ export default function AddressBar({ value, history, isPrivate, onSearch, onVisi
             onFocus={(event) => event.target.select()}
             onKeyDown={box.handleKeyDown}
             placeholder="search or enter website"
-            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-5 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-[#2a3ce4] focus:ring-4 focus:ring-[#2a3ce4]/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-5 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
           />
         </div>
       </form>

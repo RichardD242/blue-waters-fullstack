@@ -28,22 +28,37 @@ personal search engine and browser, the original fjord ranger environment
 
 ### white highlands — alpine environment
 
-the second environment, empty for now, its own look is coming
+the same browser as blue waters in a dark graphite / charcoal palette with its own logo. it keeps its own history, tabs and bookmarks, separate from blue waters
 
+## modes
 
-## modes ------ work needed
+classic environments (white highlands, blue waters) for private commercial use. on top of that, a mode can be picked in settings → mode, and it works in every environment:
 
-classic enviroments (white highlands, blue waters) for private commercial use
-classified "enviroments" or modes:
+| mode | what it does |
+|---|---|
+| normal | a regular browser: history, tabs and bookmarks are saved on this computer |
+| military (MM) | leaves no traces, see below |
+| offroad (OR) | offline use, see below |
 
-
-![military mode](public/militarymodebanner.png)
+![military mode](public/modes/military-banner.png)
 ### Military Mode (MM setting for short) - Designed for maximum privacy and reliability
-first mode, tracks absolutely nothing and works smoothly
 
-![offroad mode](public/offroadmodebanner.png)
+first mode, tracks absolutely nothing and works smoothly:
+- no search history, no saved tabs, no bookmarks, nothing is written to disk
+- websites run in a separate in-memory session: cookies, cache and site data are wiped when you leave military mode or close the app
+- no online suggestions, typing never leaves the computer
+- searches are never cached, result favicons aren't loaded
+- every site gets "do not track" + global privacy control, and all permission requests (camera, microphone, location, notifications…) are denied
+- a green **MM** badge next to the address bar shows it's on
+
+![offroad mode](public/modes/offroad-banner.png)
 ### Offroad Mode - offline browser
-second mode, designed for offline usage
+
+second mode, designed for offline usage (hikers, field work):
+- a download button next to the address bar saves the page you're on to this computer (one file per page)
+- the offline pages list (wifi-off button) shows everything saved, searchable, opens without internet, delete anytime
+- searching without a connection tells you you're offline and points to your saved pages
+- a rust **OR** badge next to the address bar shows it's on
 
 ## project structure
 
@@ -51,30 +66,35 @@ second mode, designed for offline usage
 src/
 ├── main.tsx                  entry point
 ├── fjordranger/              the main app: welcome area + shared stuff
-│   ├── App.tsx               lock → welcome → name → pick environment → environment
+│   ├── App.tsx               lock → welcome → name → pick environment → browser
 │   ├── environments.ts       list of environments (name + description)
+│   ├── modes.ts              normal / military / offroad
 │   ├── components/           IntroScreen, NameScreen, EnvironmentPicker, LockScreen
-│   ├── hooks/                name, chosen environment, passcode lock, dark mode
+│   ├── hooks/                name, environment, mode, passcode lock, dark mode
 │   └── utils/                time-of-day greeting
-└── environments/
-    ├── bluewaters/           coastal: search engine + browser
-    │   ├── BlueWaters.tsx    the browser shell (tabs, address bar, views)
-    │   ├── components/       address bar, search bar, suggestions, results, tabs, bookmarks, settings…
-    │   ├── hooks/            tabs, history, bookmarks, suggestions, search engine
-    │   ├── utils/            url helpers + search engines
-    │   └── views/            home, search results, history
-    └── whitehighlands/       alpine: empty for now
-        └── WhiteHighlands.tsx
+├── browser/                  the browser every environment uses
+│   ├── Browser.tsx           tabs, address bar, mode badges, views
+│   ├── theme.ts              what an environment can change (name, logo, colours, storage)
+│   ├── storage.ts            on this computer, or memory only (military mode)
+│   ├── components/           address bar, search bar, suggestions, results, tabs, bookmarks, settings…
+│   ├── hooks/                tabs, history, bookmarks, suggestions, search engine
+│   ├── utils/                url helpers + search engines
+│   └── views/                home, search results, history, offline pages
+├── environments/
+│   ├── bluewaters/theme.ts   coastal: blue
+│   └── whitehighlands/theme.ts  alpine: graphite
+└── index.css                 colour palettes per environment
 
 public/
 ├── fjordranger/              logo + banner
-├── bluewaters/               logo, banner, preview
-└── whitehighlands/           logo + banner
+├── bluewaters/               logo, banner, preview, picker photo
+├── whitehighlands/           logo, banner, picker photo
+└── modes/                    military + offroad banners
 
-electron/                     desktop app + backend: window, preload, search + live suggestions
+electron/                     desktop app + backend: window, sessions, search, suggestions, offline pages
 ```
 
-## blue waters features
+## browser features (blue waters + white highlands)
 
 ### search
 - free, no api key: results come from duckduckgo's lightweight html page, parsed by the electron backend and shown in blue waters' own design
@@ -82,7 +102,7 @@ electron/                     desktop app + backend: window, preload, search + l
 - result count and how long the search took ("about 10 results (0.86 seconds)")
 - copy link and star (bookmark) buttons on every result, click a result to open it in the same tab
 - built to not get blocked: searches only run when you press enter, repeats come from a 10 minute in-memory cache, one request at a time with a short gap between them, and if duckduckgo ever shows its bot check the app pauses for a few minutes
-- if search isn't available, you can open the same search on duckduckgo, startpage or ecosia (pick one in settings)
+- if duckduckgo shows its bot check, the app opens the normal duckduckgo results page instead, and you can always open a search on duckduckgo, startpage or ecosia (pick one in settings)
 
 ### browsing
 - one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
@@ -97,7 +117,7 @@ electron/                     desktop app + backend: window, preload, search + l
 
 ### private waters
 - private mode (the eye icon) opens a private tab with a dark look and a "private waters" home page
-- private tabs don't save search history, never ask for online suggestions, and are never saved when you close the app
+- private tabs don't save search history, never ask for online suggestions, are never saved when you close the app, and run in their own in-memory website session (no shared cookies)
 
 ### suggestions & history
 - suggestions while you type: your own history shows instantly, live duckduckgo suggestions follow right below (no key needed)

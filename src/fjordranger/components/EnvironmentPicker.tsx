@@ -12,48 +12,32 @@ interface EnvironmentPickerProps {
 // left half first, then right half
 const ORDER: EnvironmentId[] = ["white-highlands", "blue-waters"];
 
-const STYLES: Record<EnvironmentId, { accent: string; ring: string; tint: string }> = {
+const STYLES: Record<EnvironmentId, { accent: string; ring: string }> = {
   "white-highlands": {
     accent: "group-hover:text-slate-600 dark:group-hover:text-slate-300",
     ring: "ring-slate-500 dark:ring-slate-300",
-    tint: "bg-slate-100 border-slate-300 group-hover:border-slate-500 dark:bg-slate-800 dark:border-slate-600 dark:group-hover:border-slate-400",
   },
   "blue-waters": {
     accent: "group-hover:text-[#2a3ce4] dark:group-hover:text-[#7d8bf4]",
     ring: "ring-[#2a3ce4] dark:ring-[#7d8bf4]",
-    tint: "bg-[#2a3ce4]/5 border-[#2a3ce4]/30 group-hover:border-[#2a3ce4] dark:bg-[#2a3ce4]/15 dark:border-[#7d8bf4]/40 dark:group-hover:border-[#7d8bf4]",
   },
 };
 
 const SELECT_DELAY_MS = 650;
 
-function ImagePlaceholder({ tint }: { tint: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0 });
+const IMAGES: Record<EnvironmentId, string> = {
+  "white-highlands": "./whitehighlands/picker.png",
+  "blue-waters": "./bluewaters/picker.png",
+};
 
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    const observer = new ResizeObserver(([entry]) => {
-      setSize({ width: Math.round(entry.contentRect.width), height: Math.round(entry.contentRect.height) });
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
-
+function EnvironmentImage({ src }: { src: string }) {
   return (
-    <div
-      ref={ref}
-      className={`relative h-full w-full border-2 border-dashed transition-[transform,border-color] duration-300 ease-out group-hover:scale-[1.02] ${tint}`}
-    >
-      <svg className="absolute inset-0 h-full w-full text-slate-300 dark:text-slate-600" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="0" y1="0" x2="100%" y2="100%" stroke="currentColor" strokeWidth="1" />
-        <line x1="100%" y1="0" x2="0" y2="100%" stroke="currentColor" strokeWidth="1" />
-      </svg>
-      <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white px-3 py-1 font-mono text-xs text-slate-500 shadow-sm dark:bg-slate-900 dark:text-slate-400">
-        {size.width} × {size.height}
-      </span>
-    </div>
+    <img
+      src={src}
+      alt=""
+      draggable={false}
+      className="h-full w-full object-cover brightness-[0.92] transition-[transform,filter] duration-500 ease-out group-hover:scale-[1.03] group-hover:brightness-100"
+    />
   );
 }
 
@@ -102,7 +86,7 @@ export default function EnvironmentPicker({ name, onChoose }: EnvironmentPickerP
                   isSelected ? "ring-4" : ""
                 }`}
               >
-                <ImagePlaceholder tint={style.tint} />
+                <EnvironmentImage src={IMAGES[id]} />
                 {isSelected && (
                   <span className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white text-slate-900 shadow-md dark:bg-slate-900 dark:text-slate-100">
                     <Check size={18} />

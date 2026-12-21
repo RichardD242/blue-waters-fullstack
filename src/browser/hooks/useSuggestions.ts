@@ -13,7 +13,7 @@ const HISTORY_LIMIT = 5;
 
 /**
  * Local history matches right away, plus online suggestions (DuckDuckGo via the
- * Electron main process) 150 ms after the last keystroke. Private tabs never go online.
+ * Electron main process) 150 ms after the last keystroke. Private tabs and military mode never go online.
  */
 function useOnlineSuggestions(text: string, enabled: boolean): string[] {
   // remember which text a result belongs to, so answers for older input are never shown
@@ -44,12 +44,12 @@ function useOnlineSuggestions(text: string, enabled: boolean): string[] {
 interface SuggestionBoxOptions {
   input: string;
   history: string[];
-  isPrivate: boolean;
+  allowOnline: boolean;
   onSearch: (query: string) => void;
   onVisit: (url: string) => void;
 }
 
-export function useSuggestionBox({ input, history, isPrivate, onSearch, onVisit }: SuggestionBoxOptions) {
+export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisit }: SuggestionBoxOptions) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -66,7 +66,7 @@ export function useSuggestionBox({ input, history, isPrivate, onSearch, onVisit 
 
   const trimmed = input.trim();
   const lower = trimmed.toLowerCase();
-  const online = useOnlineSuggestions(trimmed, open && !isPrivate);
+  const online = useOnlineSuggestions(trimmed, open && allowOnline);
 
   const items: Suggestion[] = [];
   if (trimmed) {

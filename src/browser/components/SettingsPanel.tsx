@@ -1,14 +1,18 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { Compass, Lock, LockOpen, Moon, Settings, Sun, Trash2, UserX } from "lucide-react";
-import type { LockControls } from "../../../fjordranger/hooks/useLock.ts";
+import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
 import { SEARCH_ENGINES } from "../utils/url.ts";
 import type { SearchEngine } from "../utils/url.ts";
+import { MODES } from "../../fjordranger/modes.ts";
+import type { Mode } from "../../fjordranger/modes.ts";
 
 interface SettingsPanelProps {
   dark: boolean;
   onToggleDark: () => void;
   lock: LockControls;
+  mode: Mode;
+  onChangeMode: (mode: Mode) => void;
   engine: SearchEngine;
   onChangeEngine: (engine: SearchEngine) => void;
   onChangeEnvironment: () => void;
@@ -16,11 +20,15 @@ interface SettingsPanelProps {
 }
 
 const ENGINE_ORDER: SearchEngine[] = ["duckduckgo", "startpage", "ecosia"];
+const MODE_ORDER: Mode[] = ["normal", "military", "offroad"];
+const STORAGE_PREFIXES = ["bluewaters:", "whitehighlands:", "fjordranger:"];
 
 export default function SettingsPanel({
   dark,
   onToggleDark,
   lock,
+  mode,
+  onChangeMode,
   engine,
   onChangeEngine,
   onChangeEnvironment,
@@ -55,13 +63,20 @@ export default function SettingsPanel({
     }
   }
 
-  function handleClearAllData() {
+  async function handleClearAllData() {
     if (!window.confirm("delete all data? this cannot be undone")) {
       return;
     }
     Object.keys(localStorage)
-      .filter((key) => key.startsWith("bluewaters:") || key.startsWith("fjordranger:"))
+      .filter((key) => STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix)))
       .forEach((key) => localStorage.removeItem(key));
+    // offline pages and the in-memory website sessions too
+    const offline = window.electron?.offline;
+    if (offline) {
+      for (const page of await offline.list()) await offline.remove(page.id);
+    }
+    await window.electron?.clearSession("military");
+    await window.electron?.clearSession("private");
     window.location.reload();
   }
 
@@ -71,7 +86,7 @@ export default function SettingsPanel({
         type="button"
         onClick={() => setOpen((current) => !current)}
         aria-label="settings"
-        className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition-colors duration-150 hover:border-[#2a3ce4] hover:text-[#2a3ce4] dark:border-slate-700 dark:text-slate-400"
+        className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition-colors duration-150 hover:border-(--accent) hover:text-(--accent) dark:border-slate-700 dark:text-slate-400"
       >
         <Settings size={18} />
       </button>
@@ -89,7 +104,7 @@ export default function SettingsPanel({
             <span
               className={
                 dark
-                  ? "flex h-5 w-9 shrink-0 items-center rounded-full bg-[#2a3ce4] px-0.5 transition-colors duration-150"
+                  ? "flex h-5 w-9 shrink-0 items-center rounded-full bg-(--accent) px-0.5 transition-colors duration-150"
                   : "flex h-5 w-9 shrink-0 items-center rounded-full bg-slate-200 px-0.5 transition-colors duration-150 dark:bg-slate-600"
               }
             >
@@ -104,6 +119,29 @@ export default function SettingsPanel({
           </button>
 
           <div className="px-3 py-2">
+            <p className="text-sm text-slate-600 dark:text-slate-300">mode</p>
+            <div className="mt-2 flex gap-1 rounded-full bg-slate-100 p-0.5 dark:bg-slate-900">
+              {MODE_ORDER.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onChangeMode(id)}
+                  aria-pressed={mode === id}
+                  style={mode === id && MODES[id].color ? { backgroundColor: MODES[id].color, color: "#fff" } : undefined}
+                  className={
+                    mode === id
+                      ? "flex-1 rounded-full bg-(--accent) px-2 py-1 text-xs text-(--accent-contrast) transition-colors duration-150"
+                      : "flex-1 rounded-full px-2 py-1 text-xs text-slate-500 transition-colors duration-150 hover:text-(--accent) dark:text-slate-400"
+                  }
+                >
+                  {MODES[id].label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs leading-snug text-slate-400 dark:text-slate-500">{MODES[mode].description}</p>
+          </div>
+
+          <div className="px-3 py-2">
             <p className="text-sm text-slate-600 dark:text-slate-300">open full search on</p>
             <div className="mt-2 flex gap-1 rounded-full bg-slate-100 p-0.5 dark:bg-slate-900">
               {ENGINE_ORDER.map((id) => (
@@ -114,8 +152,8 @@ export default function SettingsPanel({
                   aria-pressed={engine === id}
                   className={
                     engine === id
-                      ? "flex-1 rounded-full bg-[#2a3ce4] px-2 py-1 text-xs text-white transition-colors duration-150"
-                      : "flex-1 rounded-full px-2 py-1 text-xs text-slate-500 transition-colors duration-150 hover:text-[#2a3ce4] dark:text-slate-400"
+                      ? "flex-1 rounded-full bg-(--accent) px-2 py-1 text-xs text-(--accent-contrast) transition-colors duration-150"
+                      : "flex-1 rounded-full px-2 py-1 text-xs text-slate-500 transition-colors duration-150 hover:text-(--accent) dark:text-slate-400"
                   }
                 >
                   {SEARCH_ENGINES[id].label}
@@ -192,7 +230,7 @@ export default function SettingsPanel({
                 value={pin}
                 onChange={(event) => setPin(event.target.value)}
                 placeholder="new passcode"
-                className="w-full rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-[#2a3ce4] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="w-full rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-(--accent) dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
               <input
                 type="password"
@@ -200,12 +238,12 @@ export default function SettingsPanel({
                 value={confirm}
                 onChange={(event) => setConfirm(event.target.value)}
                 placeholder="confirm passcode"
-                className="w-full rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-[#2a3ce4] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+                className="w-full rounded-full border border-slate-200 bg-white px-3 py-1.5 text-sm outline-none focus:border-(--accent) dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
               {error && <p className="text-xs text-red-500">{error}</p>}
               <button
                 type="submit"
-                className="rounded-full bg-[#2a3ce4] px-3 py-1.5 text-sm font-medium text-white transition-colors duration-150 hover:bg-[#2432b8]"
+                className="rounded-full bg-(--accent) px-3 py-1.5 text-sm font-medium text-(--accent-contrast) transition-colors duration-150 hover:bg-(--accent-hover)"
               >
                 save
               </button>

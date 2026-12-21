@@ -7,8 +7,10 @@ import { useLock } from "./hooks/useLock.ts";
 import { useUserName } from "./hooks/useUserName.ts";
 import { useDarkMode } from "./hooks/useDarkMode.ts";
 import { useEnvironment } from "./hooks/useEnvironment.ts";
-import BlueWaters from "../environments/bluewaters/BlueWaters.tsx";
-import WhiteHighlands from "../environments/whitehighlands/WhiteHighlands.tsx";
+import { useMode } from "./hooks/useMode.ts";
+import Browser from "../browser/Browser.tsx";
+import { BLUE_WATERS } from "../environments/bluewaters/theme.ts";
+import { WHITE_HIGHLANDS } from "../environments/whitehighlands/theme.ts";
 
 // Fjord Ranger: lock -> welcome -> name -> pick an environment -> that environment
 export default function App() {
@@ -16,6 +18,7 @@ export default function App() {
   const { name, hasName, setName, skipName, clearName } = useUserName();
   const dark = useDarkMode();
   const env = useEnvironment();
+  const { mode, setMode } = useMode();
   const [begun, setBegun] = useState(false);
 
   if (lock.hasPasscode && !lock.unlocked) {
@@ -30,12 +33,15 @@ export default function App() {
     return <EnvironmentPicker name={name as string} onChoose={env.choose} />;
   }
 
-  if (env.environment.id === "white-highlands") {
-    return <WhiteHighlands onChangeEnvironment={env.reset} />;
-  }
+  const theme = env.environment.id === "white-highlands" ? WHITE_HIGHLANDS : BLUE_WATERS;
 
   return (
-    <BlueWaters
+    <Browser
+      // a new mode or environment starts a fresh browser (military mode never sees normal tabs)
+      key={`${theme.id}-${mode}`}
+      theme={theme}
+      mode={mode}
+      onChangeMode={setMode}
       lock={lock}
       name={name as string}
       dark={dark}

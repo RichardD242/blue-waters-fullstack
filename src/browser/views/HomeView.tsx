@@ -1,10 +1,15 @@
 import SearchBar from "../components/SearchBar.tsx";
 import SettingsPanel from "../components/SettingsPanel.tsx";
 import type { SearchEngine } from "../utils/url.ts";
-import type { LockControls } from "../../../fjordranger/hooks/useLock.ts";
-import { greeting } from "../../../fjordranger/utils/greeting.ts";
+import type { BrowserTheme } from "../theme.ts";
+import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
+import type { Mode } from "../../fjordranger/modes.ts";
+import { greeting } from "../../fjordranger/utils/greeting.ts";
 
 interface HomeViewProps {
+  theme: BrowserTheme;
+  mode: Mode;
+  onChangeMode: (mode: Mode) => void;
   dark: boolean;
   onToggleDark: () => void;
   history: string[];
@@ -22,6 +27,9 @@ interface HomeViewProps {
 const GITHUB_URL = "https://github.com/RichardD242/fjordranger";
 
 export default function HomeView({
+  theme,
+  mode,
+  onChangeMode,
   dark,
   onToggleDark,
   history,
@@ -42,10 +50,10 @@ export default function HomeView({
   return (
     <main className="relative flex flex-1 flex-col items-center justify-center gap-14 bg-white px-4 dark:bg-slate-900">
       <nav className="absolute left-4 top-4 flex items-center gap-6 text-sm text-slate-500 dark:text-slate-400">
-        <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="transition-colors duration-150 hover:text-[#2a3ce4]">
+        <a href={GITHUB_URL} target="_blank" rel="noreferrer" className="transition-colors duration-150 hover:text-(--accent)">
           github
         </a>
-        <button type="button" onClick={focusSearch} className="transition-colors duration-150 hover:text-[#2a3ce4]">
+        <button type="button" onClick={focusSearch} className="transition-colors duration-150 hover:text-(--accent)">
           search
         </button>
       </nav>
@@ -53,6 +61,8 @@ export default function HomeView({
         dark={dark}
         onToggleDark={onToggleDark}
         lock={lock}
+        mode={mode}
+        onChangeMode={onChangeMode}
         engine={engine}
         onChangeEngine={onChangeEngine}
         onChangeEnvironment={onChangeEnvironment}
@@ -66,20 +76,20 @@ export default function HomeView({
           </p>
         )}
         <div className="flex items-center gap-5">
-          <img src="./bluewaters/logo.png" alt="" className="h-44 w-44" />
-          <span className="font-serif text-9xl text-[#2a3ce4]">
+          <img src={theme.logo} alt="" className={theme.invertLogoInDark ? "h-44 w-44 dark:invert" : "h-44 w-44"} />
+          <span className="font-serif text-9xl text-(--accent)">
             {isPrivate ? (
               <>
-                <span className="underline">Private</span> Waters
+                <span className="underline">Private</span> {theme.privateName}
               </>
             ) : (
-              "Blue Waters"
+              theme.name
             )}
           </span>
         </div>
       </div>
-      <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">the best low cortisol search engine</p>
-      <SearchBar history={history} isPrivate={isPrivate} onSearch={onSearch} onVisit={onVisit} />
+      <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">{theme.tagline}</p>
+      <SearchBar history={history} allowOnline={!isPrivate && mode !== "military"} onSearch={onSearch} onVisit={onVisit} />
     </main>
   );
 }

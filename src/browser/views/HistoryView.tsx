@@ -29,7 +29,7 @@ export default function HistoryView({ history, clearHistory, onSearch }: History
         <ul className="w-full max-w-md space-y-5">
           {history.map((entry) => (
             <li key={entry}>
-              <button type="button" onClick={() => onSearch(entry)} className="text-lg text-[#2a3ce4] hover:underline">
+              <button type="button" onClick={() => onSearch(entry)} className="text-lg text-(--accent) hover:underline">
                 {entry}
               </button>
             </li>
