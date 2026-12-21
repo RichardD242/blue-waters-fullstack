@@ -6,17 +6,24 @@ export interface SearchResult {
 
 export type Bookmark = SearchResult;
 
-export type TabMode = "home" | "search" | "history" | "site" | "offline";
-
-export interface Tab {
+/** a tab as the main process reports it (tabs:state) */
+export interface TabState {
   id: string;
-  mode: TabMode;
-  title: string;
-  query: string;
   url: string;
+  title: string;
+  favicon: string | null;
+  loading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  private: boolean;
+}
+
+/** what the results page works with */
+export interface SearchState {
+  id: string;
+  query: string;
   results: SearchResult[] | null;
   elapsedMs: number;
-  private: boolean;
 }
 
 /** a page saved for offline reading (offroad mode) */

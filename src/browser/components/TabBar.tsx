@@ -1,21 +1,24 @@
-import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff, WifiOff } from "lucide-react";
-import type { Tab } from "../types.ts";
+import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff, WifiOff, Loader2, Settings } from "lucide-react";
+import type { TabState } from "../types.ts";
+import { fjordPage } from "../utils/fjordUrl.ts";
 
 interface TabBarProps {
-  tabs: Tab[];
-  activeId: string;
+  tabs: TabState[];
+  activeId: string | null;
   onSelect: (id: string) => void;
   onClose: (id: string) => void;
   onNew: () => void;
 }
 
-function iconFor(tab: Tab) {
+function iconFor(tab: TabState) {
   if (tab.private) return EyeOff;
-  if (tab.mode === "site") return Globe;
-  if (tab.mode === "search") return SearchIcon;
-  if (tab.mode === "history") return Clock;
-  if (tab.mode === "offline") return WifiOff;
-  return HomeIcon;
+  const page = fjordPage(tab.url);
+  if (page === "search") return SearchIcon;
+  if (page === "history") return Clock;
+  if (page === "offline" || tab.url.startsWith("file:")) return WifiOff;
+  if (page === "settings") return Settings;
+  if (page === "home") return HomeIcon;
+  return Globe;
 }
 
 export default function TabBar({ tabs, activeId, onSelect, onClose, onNew }: TabBarProps) {
@@ -36,12 +39,28 @@ export default function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Tab
           : "ml-1 shrink-0 rounded-full p-0.5 text-slate-300 hover:bg-slate-200 hover:text-slate-600 dark:text-slate-600 dark:hover:bg-slate-700";
 
         return (
-          <button key={tab.id} type="button" onClick={() => onSelect(tab.id)} className={className}>
-            <Icon size={13} className="shrink-0" />
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => onSelect(tab.id)}
+            // middle-click closes the tab
+            onAuxClick={(event) => event.button === 1 && onClose(tab.id)}
+            onMouseDown={(event) => event.button === 1 && event.preventDefault()}
+            title={tab.title || tab.url}
+            className={className}
+          >
+            {tab.loading ? (
+              <Loader2 size={13} className="shrink-0 animate-spin" />
+            ) : tab.favicon && !tab.private ? (
+              <img src={tab.favicon} alt="" className="h-[13px] w-[13px] shrink-0 rounded-sm" />
+            ) : (
+              <Icon size={13} className="shrink-0" />
+            )}
             <span className="truncate">{tab.private ? "private" : tab.title || "new tab"}</span>
             <span
               role="button"
               tabIndex={-1}
+              aria-label="close tab"
               onClick={(event) => {
                 event.stopPropagation();
                 onClose(tab.id);

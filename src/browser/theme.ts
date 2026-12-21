@@ -14,6 +14,6 @@ export interface BrowserTheme {
   tagline: string;
   /** always dark, whatever the dark mode setting says */
   forceDark: boolean;
-  /** localStorage prefix, so every environment / mode keeps its own history, tabs and bookmarks */
+  /** legacy localStorage prefix (data now lives in the main process: <userData>/<environment>/) */
   storagePrefix: string;
 }

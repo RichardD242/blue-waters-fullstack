@@ -1,11 +1,11 @@
 // Offroad mode: save web pages to this computer and read them without internet.
 // Each page is one .mhtml file in <userData>/offline, listed in index.json.
 
-const { app, webContents } = require("electron");
+const { app } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
-const { pathToFileURL } = require("node:url");
+const { pathToFileURL, fileURLToPath } = require("node:url");
 
 const dir = () => path.join(app.getPath("userData"), "offline");
 const indexFile = () => path.join(dir(), "index.json");
@@ -30,10 +30,20 @@ async function list() {
   return (await readIndex()).map(withFileUrl);
 }
 
-/** save the page shown in a webview (by its webContents id) */
-async function save(webContentsId) {
-  const contents = webContents.fromId(Number(webContentsId));
-  if (!contents || contents.getType() !== "webview") return { ok: false, error: "no page to save" };
+/** is this file:// url one of our saved pages? (only those may be opened in a tab) */
+function isOfflineFile(url) {
+  if (!/^file:/i.test(String(url))) return false;
+  try {
+    const file = path.resolve(fileURLToPath(url));
+    return path.dirname(file) === path.resolve(dir()) && file.endsWith(".mhtml");
+  } catch {
+    return false;
+  }
+}
+
+/** save the page shown in a tab (its webContents, looked up by the tab manager) */
+async function save(contents) {
+  if (!contents || contents.isDestroyed()) return { ok: false, error: "no page to save" };
   const url = contents.getURL();
   if (!/^https?:\/\//i.test(url)) return { ok: false, error: "only web pages can be saved" };
 
@@ -65,4 +75,4 @@ async function remove(id) {
   return true;
 }
 
-module.exports = { list, save, remove };
+module.exports = { list, save, remove, isOfflineFile };

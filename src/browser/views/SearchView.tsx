@@ -2,17 +2,17 @@ import { useEffect, useState } from "react";
 import { Loader2, WifiOff } from "lucide-react";
 import BookmarksPanel from "../components/BookmarksPanel.tsx";
 import ResultsList from "../components/ResultsList.tsx";
-import type { Bookmark, SearchResult, Tab } from "../types.ts";
+import type { Bookmark, SearchResult, SearchState } from "../types.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
 import type { SearchStatus } from "../../electron.d.ts";
 
 interface SearchViewProps {
-  tab: Tab;
+  tab: SearchState;
   mode: Mode;
   bookmarks: Bookmark[];
   isBookmarked: (url: string) => boolean;
   onToggleBookmark: (result: SearchResult) => void;
-  onResults: (tab: Tab, results: SearchResult[], elapsedMs: number) => void;
+  onResults: (tab: SearchState, results: SearchResult[], elapsedMs: number) => void;
   onOpen: (url: string) => void;
   onOpenOffline: () => void;
 }
@@ -38,6 +38,7 @@ export default function SearchView({
 }: SearchViewProps) {
   const [status, setStatus] = useState<Status>(tab.results ? "idle" : "loading");
   const [message, setMessage] = useState("");
+  const [setupHint, setSetupHint] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const military = mode === "military";
@@ -71,6 +72,7 @@ export default function SearchView({
         setStatus("idle");
       } else {
         setMessage(response.message ?? "");
+        setSetupHint(Boolean(response.setupHint));
         setStatus(response.status);
       }
     });
@@ -112,7 +114,17 @@ export default function SearchView({
           searching
         </p>
       )}
-      {(status === "error" || status === "rate-limited") && (
+      {status === "error" && setupHint && (
+        <p className="max-w-md pt-10 text-center text-slate-400 dark:text-slate-500">
+          set up search first: start your searxng server (see searxng/README.md) or pick a results source in{" "}
+          <button type="button" onClick={() => onOpen("fjord://settings")} className="text-(--accent) hover:underline">
+            settings
+          </button>
+          <br />
+          {retry}
+        </p>
+      )}
+      {((status === "error" && !setupHint) || status === "rate-limited") && (
         <p className="pt-10 text-center text-slate-400 dark:text-slate-500">
           {problem}
           <br />

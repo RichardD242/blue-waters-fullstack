@@ -1,0 +1,56 @@
+// Preload for the main window ("chrome"): tab bar, toolbar, address bar, full-window screens.
+const { contextBridge, ipcRenderer } = require("electron");
+
+const on = (channel) => (callback) => {
+  const listener = (_event, payload) => callback(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+};
+
+contextBridge.exposeInMainWorld("electron", {
+  isElectron: true,
+  context: "window",
+  app: {
+    get: () => ipcRenderer.invoke("app:get"),
+    set: (patch) => ipcRenderer.invoke("app:set", patch),
+    lock: () => ipcRenderer.invoke("app:lock"),
+    unlock: (pin) => ipcRenderer.invoke("app:unlock", String(pin)),
+    setPasscode: (pin) => ipcRenderer.invoke("app:set-passcode", String(pin)),
+    removePasscode: () => ipcRenderer.invoke("app:remove-passcode"),
+    clearAll: () => ipcRenderer.invoke("app:clear-all"),
+    migrate: (data) => ipcRenderer.invoke("app:migrate", data),
+    onChanged: on("app:changed"),
+  },
+  ui: {
+    setScreen: (screen) => ipcRenderer.send("ui:screen", String(screen)),
+    onFocusAddress: on("ui:focus-address"),
+  },
+  tabs: {
+    get: () => ipcRenderer.invoke("tabs:get"),
+    create: (options) => ipcRenderer.send("tabs:create", options ?? {}),
+    close: (id) => ipcRenderer.send("tabs:close", String(id)),
+    activate: (id) => ipcRenderer.send("tabs:activate", String(id)),
+    navigate: (url) => ipcRenderer.send("tabs:navigate", String(url)),
+    back: () => ipcRenderer.send("tabs:back"),
+    forward: () => ipcRenderer.send("tabs:forward"),
+    reload: () => ipcRenderer.send("tabs:reload"),
+    stop: () => ipcRenderer.send("tabs:stop"),
+    setBounds: (rect) => ipcRenderer.send("tabs:bounds", rect),
+    saveOffline: () => ipcRenderer.invoke("tabs:save-offline"),
+    onState: on("tabs:state"),
+  },
+  suggestionsOverlay: {
+    show: (data, rect) => ipcRenderer.send("suggestions:show", data, rect),
+    hide: () => ipcRenderer.send("suggestions:hide"),
+    onPicked: on("suggestions:picked"),
+    onHovered: on("suggestions:hovered"),
+    onDismiss: on("suggestions:dismiss"),
+  },
+  suggest: (query) => ipcRenderer.invoke("suggest", String(query)).catch(() => []),
+  history: {
+    get: () => ipcRenderer.invoke("history:get"),
+    add: (query) => ipcRenderer.invoke("history:add", String(query)),
+    clear: () => ipcRenderer.invoke("history:clear"),
+    onChanged: on("data:changed"),
+  },
+});

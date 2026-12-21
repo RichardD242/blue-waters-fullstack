@@ -19,6 +19,8 @@ interface HomeViewProps {
   name: string;
   onChangeEnvironment: () => void;
   onClearName: () => void;
+  /** fjord://settings opens the settings window right away */
+  settingsOpen?: boolean;
 }
 
 const GITHUB_URL = "https://github.com/RichardD242/fjordranger";
@@ -37,6 +39,7 @@ export default function HomeView({
   name,
   onChangeEnvironment,
   onClearName,
+  settingsOpen = false,
 }: HomeViewProps) {
   function focusSearch() {
     document.getElementById("search-input")?.focus();
@@ -53,6 +56,7 @@ export default function HomeView({
         </button>
       </nav>
       <SettingsPanel
+        defaultOpen={settingsOpen}
         dark={dark}
         forcedDark={theme.forceDark}
         onToggleDark={onToggleDark}

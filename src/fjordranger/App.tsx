@@ -1,59 +1,36 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import LockScreen from "./components/LockScreen.tsx";
 import IntroScreen from "./components/IntroScreen.tsx";
 import NameScreen from "./components/NameScreen.tsx";
 import EnvironmentPicker from "./components/EnvironmentPicker.tsx";
 import { useLock } from "./hooks/useLock.ts";
 import { useUserName } from "./hooks/useUserName.ts";
-import { useDarkMode } from "./hooks/useDarkMode.ts";
 import { useEnvironment } from "./hooks/useEnvironment.ts";
 import { useMode } from "./hooks/useMode.ts";
+import { themeFor } from "./themes.ts";
 import Browser from "../browser/Browser.tsx";
-import { BLUE_WATERS } from "../environments/bluewaters/theme.ts";
-import { WHITE_HIGHLANDS } from "../environments/whitehighlands/theme.ts";
-import { MILITARY } from "../modes/military/theme.ts";
-import { OFFROAD } from "../modes/offroad/theme.ts";
 
-// Fjord Ranger: lock -> welcome -> name -> pick an environment -> that environment
+// The main window: lock -> welcome -> name -> pick an environment -> the browser (tab bar + toolbar).
+// While any full-window screen shows, the main process removes every page from the window.
 export default function App() {
   const lock = useLock();
-  const { name, hasName, setName, skipName, clearName } = useUserName();
-  const dark = useDarkMode();
+  const { name, hasName, setName, skipName } = useUserName();
   const env = useEnvironment();
-  const { mode, setMode } = useMode();
+  const { mode } = useMode();
   const [begun, setBegun] = useState(false);
 
-  if (lock.hasPasscode && !lock.unlocked) {
-    return <LockScreen onUnlock={lock.unlock} />;
-  }
+  const screen =
+    lock.hasPasscode && !lock.unlocked ? "lock" : !hasName ? (begun ? "name" : "intro") : !env.environment ? "picker" : "browser";
 
-  if (!hasName) {
-    return begun ? <NameScreen onSubmit={setName} onSkip={skipName} /> : <IntroScreen onBegin={() => setBegun(true)} />;
-  }
+  useEffect(() => {
+    window.electron?.ui?.setScreen(screen === "browser" ? "browser" : "fullscreen");
+  }, [screen]);
 
-  if (!env.environment) {
-    return <EnvironmentPicker name={name as string} onChoose={env.choose} />;
-  }
+  if (screen === "lock") return <LockScreen onUnlock={lock.unlock} />;
+  if (screen === "intro") return <IntroScreen onBegin={() => setBegun(true)} />;
+  if (screen === "name") return <NameScreen onSubmit={setName} onSkip={skipName} />;
+  if (screen === "picker") return <EnvironmentPicker name={name ?? ""} onChoose={env.choose} />;
 
-  // a mode replaces the environment's look completely; without one the environment's design is used
-  const theme =
-    mode === "military" ? MILITARY : mode === "offroad" ? OFFROAD : env.environment.id === "white-highlands" ? WHITE_HIGHLANDS : BLUE_WATERS;
-
-  return (
-    <Browser
-      // a new mode or environment starts a fresh browser (military mode never sees normal tabs)
-      key={`${theme.id}-${mode}`}
-      theme={theme}
-      mode={mode}
-      onChangeMode={setMode}
-      lock={lock}
-      name={name as string}
-      dark={dark}
-      onChangeEnvironment={env.reset}
-      onClearName={() => {
-        env.reset();
-        clearName();
-      }}
-    />
-  );
+  const theme = themeFor({ mode, environment: env.environment?.id ?? null });
+  return <Browser key={`${theme.id}-${mode}`} theme={theme} mode={mode} />;
 }

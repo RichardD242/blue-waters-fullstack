@@ -18,11 +18,11 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
-    window.electron?.offline.list().then(setPages);
+    window.electron?.offline?.list().then(setPages);
   }, []);
 
   async function handleRemove(id: string) {
-    await window.electron?.offline.remove(id);
+    await window.electron?.offline?.remove(id);
     setConfirmId(null);
     setPages((current) => (current ?? []).filter((page) => page.id !== id));
   }

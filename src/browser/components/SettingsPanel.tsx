@@ -7,6 +7,7 @@ import { MODES } from "../../fjordranger/modes.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
 
 interface SettingsPanelProps {
+  defaultOpen?: boolean;
   dark: boolean;
   /** the current mode always uses its own dark palette */
   forcedDark: boolean;
@@ -19,7 +20,6 @@ interface SettingsPanelProps {
 }
 
 const MODE_ORDER: Mode[] = ["normal", "military", "offroad"];
-const STORAGE_PREFIXES = ["bluewaters:", "whitehighlands:", "fjordranger:", "military:", "offroad:"];
 
 const buttonBase =
   "rounded-full px-4 py-2 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40";
@@ -51,6 +51,7 @@ function Row({ label, description, children }: { label: string; description?: st
 }
 
 export default function SettingsPanel({
+  defaultOpen = false,
   dark,
   forcedDark,
   onToggleDark,
@@ -60,7 +61,7 @@ export default function SettingsPanel({
   onChangeEnvironment,
   onClearName,
 }: SettingsPanelProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -98,19 +99,11 @@ export default function SettingsPanel({
     setEditing(false);
   }
 
+  // everything lives in the main process now: app.json, every environment, offline pages, sessions
   async function handleClearAllData() {
-    Object.keys(localStorage)
-      .filter((key) => STORAGE_PREFIXES.some((prefix) => key.startsWith(prefix)))
-      .forEach((key) => localStorage.removeItem(key));
-    // offline pages and the in-memory website sessions too
-    const offline = window.electron?.offline;
-    if (offline) {
-      for (const page of await offline.list()) await offline.remove(page.id);
-    }
-    await window.electron?.clearSession("military");
-    await window.electron?.clearSession("private");
-    window.location.reload();
+    await window.electron?.app.clearAll();
   }
+
 
   return (
     <div className="absolute right-4 top-4">
