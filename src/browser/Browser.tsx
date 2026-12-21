@@ -12,6 +12,7 @@ import { useSearchHistory } from "./hooks/useSearchHistory.ts";
 import { useBookmarks } from "./hooks/useBookmarks.ts";
 import { createStore } from "./storage.ts";
 import { hostnameOf } from "./utils/url.ts";
+import { addressFor, isFjordUrl, parseFjordUrl } from "./utils/fjordUrl.ts";
 import type { BrowserTheme } from "./theme.ts";
 import type { OfflinePage, SearchResult, Tab } from "./types.ts";
 import type { DarkModeControls } from "../fjordranger/hooks/useDarkMode.ts";
@@ -86,7 +87,20 @@ export default function Browser({
   }
 
   function runVisit(url: string) {
+    if (isFjordUrl(url)) {
+      openFjordPage(url);
+      return;
+    }
     updateTab(activeTab.id, { mode: "site", query: "", url, title: hostnameOf(url) });
+  }
+
+  // fjord://home, fjord://search?q=…, fjord://history, fjord://offline
+  function openFjordPage(address: string) {
+    const target = parseFjordUrl(address);
+    if (target.page === "search") runSearch(target.query);
+    else if (target.page === "history") goHistory();
+    else if (target.page === "offline") goOffline();
+    else goHome();
   }
 
   function openOfflinePage(page: OfflinePage) {
@@ -139,7 +153,7 @@ export default function Browser({
             )}
           </button>
           <AddressBar
-            value={activeTab.mode === "site" ? (activeTab.url.startsWith("file:") ? activeTab.title : activeTab.url) : activeTab.query}
+            value={addressFor(activeTab)}
             history={history}
             allowOnline={!activeTab.private && !military}
             onSearch={runSearch}

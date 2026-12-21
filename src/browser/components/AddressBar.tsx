@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Globe, Search } from "lucide-react";
 import { looksLikeUrl } from "../utils/url.ts";
+import { isFjordUrl } from "../utils/fjordUrl.ts";
 import { useSuggestionBox } from "../hooks/useSuggestions.ts";
 import SuggestionList from "./SuggestionList.tsx";
 
@@ -24,7 +25,7 @@ export default function AddressBar({ value, history, allowOnline, onSearch, onVi
     <div ref={box.containerRef} className="relative w-full max-w-2xl">
       <form onSubmit={box.handleSubmit}>
         <div className="relative">
-          {looksLikeUrl(input) ? (
+          {looksLikeUrl(input) || isFjordUrl(input) ? (
             <Globe
               size={16}
               className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-slate-500"

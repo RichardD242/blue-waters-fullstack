@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { hostnameOf, looksLikeUrl, normalizeUrl } from "../utils/url.ts";
+import { isFjordUrl } from "../utils/fjordUrl.ts";
 
 export interface Suggestion {
   type: "visit" | "search" | "history" | "online";
@@ -71,7 +72,9 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
   const items: Suggestion[] = [];
   if (trimmed) {
     items.push(
-      looksLikeUrl(trimmed)
+      isFjordUrl(trimmed)
+        ? { type: "visit", label: `open ${trimmed.toLowerCase()}`, value: trimmed }
+        : looksLikeUrl(trimmed)
         ? { type: "visit", label: `visit ${hostnameOf(trimmed)}`, value: trimmed }
         : { type: "search", label: `search for "${trimmed}"`, value: trimmed },
     );
@@ -99,7 +102,9 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
 
   function go(value: string) {
     setOpen(false);
-    if (looksLikeUrl(value)) {
+    if (isFjordUrl(value)) {
+      onVisit(value.trim());
+    } else if (looksLikeUrl(value)) {
       onVisit(normalizeUrl(value));
     } else {
       onSearch(value.trim());
