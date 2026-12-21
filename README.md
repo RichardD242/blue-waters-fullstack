@@ -5,7 +5,7 @@
 
 # fjord ranger
 
-one big personal browser with two environments to choose from, built as a standalone electron desktop app. completely free: no paid api, no api key
+one big personal browser with two environments to choose from, built as a standalone electron desktop app. search results come from your own searxng server (free) or the brave search api
 
 ## getting started
 
@@ -93,21 +93,26 @@ public/
 ├── whitehighlands/           logo, banner, picker photo
 └── modes/                    military + offroad banners
 
-electron/                     desktop app + backend: window, sessions, search, suggestions, offline pages
+electron/                     desktop app + backend: window, sessions, search (searxng / brave), settings, offline pages
+searxng/                      docker setup for your own search server
 ```
 
 ## browser features (blue waters + white highlands)
 
 ### search
-- free, no api key: results come from duckduckgo's lightweight html page, parsed by the electron backend and shown in blue waters' own design
+- results come as json from a legitimate source and are always drawn in fjord ranger's own design, never a search engine's page:
+  - **searxng**: your own free metasearch server (see [searxng/README.md](searxng/README.md)), default `http://localhost:8888`
+  - **brave search api**: official api, needs a key from [brave.com/search/api](https://brave.com/search/api/)
+- pick the source in settings → search, with a test button for each
 - results show the site's favicon, a breadcrumb of the url, the title and a short snippet
 - result count and how long the search took ("about 10 results (0.86 seconds)")
 - copy link and star (bookmark) buttons on every result, click a result to open it in the same tab
-- built to not get blocked: searches only run when you press enter, repeats come from a 10 minute in-memory cache, one request at a time with a short gap between them, and if duckduckgo ever shows its bot check the app pauses for a few minutes
-- if duckduckgo shows its bot check, the app opens the normal duckduckgo results page instead, and you can always open a search on duckduckgo, startpage or ecosia (pick one in settings)
+- searches only run when you press enter, repeats come from a 10 minute in-memory cache (never in military mode)
+- clear messages when the search server can't be reached, you're offline, no source is set up, or you're rate limited
 
 ### browsing
 - one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
+- fjord ranger's own pages have their own addresses: `fjord://home`, `fjord://search?q=…`, `fjord://history`, `fjord://offline`, type one to go there
 - sites open right inside the app in a real electron `<webview>`
 - if a site takes too long to load, a banner offers to open it in your normal browser instead
 - the address bar selects all its text on click so you can just start typing
@@ -122,7 +127,7 @@ electron/                     desktop app + backend: window, sessions, search, s
 - private tabs don't save search history, never ask for online suggestions, are never saved when you close the app, and run in their own in-memory website session (no shared cookies)
 
 ### suggestions & history
-- suggestions while you type: your own history shows instantly, live duckduckgo suggestions follow right below (no key needed)
+- suggestions while you type: your own history shows instantly, live suggestions from your search source follow right below
 - private tabs only use your local history
 - navigate suggestions with the arrow keys, enter to pick, escape to close
 - history page with your last 50 searches, click one to search it again
@@ -145,16 +150,17 @@ electron/                     desktop app + backend: window, sessions, search, s
 ### settings
 - a full settings window with sections: mode, appearance, search, security, profile, data
 - dark mode toggle (modes always use their own dark palette)
-- open full search on: duckduckgo / startpage / ecosia
+- search: results source (searxng address or brave key), with a test button
 - forget my name
 - set / remove passcode and lock now
 - change environment, takes you back to the environment picker
 - clear all data wipes everything fjord ranger has stored (with confirmation)
 
 ### privacy & security
-- no accounts, no api keys, nothing to configure
-- all your data (history, bookmarks, tabs, settings) is stored locally on your machine
-- searches and live suggestions go through electron's main process to duckduckgo (suggestions never in private tabs)
+- no accounts; all your data (history, bookmarks, tabs, settings) is stored locally on your machine
+- searches and live suggestions go from electron's main process to your searxng server or brave, with an honest `FjordRanger/<version>` user-agent (suggestions never in private tabs or military mode)
+- with searxng on your own computer, your searches only leave it through searxng
+- the brave key is encrypted with the system keychain (electron safeStorage), never stored as plain text and never visible to the page
 - websites run in a sandboxed webview with no access to node or the app
 
 ## tech stack
@@ -166,14 +172,17 @@ electron/                     desktop app + backend: window, sessions, search, s
 
 ## dev
 
-no setup, no `.env`, no keys:
+start the search server first (needs docker, see [searxng/README.md](searxng/README.md)):
 
 ```bash
+cd searxng && docker compose up -d && cd ..
 npm install
 npm run electron:dev
 ```
 
-this boots the vite dev server and an electron window pointed at it, with live reload. electron's main process is the backend: `electron/search.cjs` fetches and parses the search results, `electron/main.cjs` fetches the live suggestions from duckduckgo's free autocomplete.
+no `.env` needed. to use brave instead, add your key in settings → search.
+
+this boots the vite dev server and an electron window pointed at it, with live reload. electron's main process is the backend: `electron/search/` asks searxng or brave for results and suggestions, `electron/settings.cjs` keeps the search settings and the encrypted brave key.
 
 running `npm run dev` (plain vite, browser only) still works for ui work, but without search results or online suggestions, and many sites refuse to load in the browser's iframe.
 

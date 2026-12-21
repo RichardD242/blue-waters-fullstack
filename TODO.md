@@ -26,6 +26,6 @@
 
 ## later / needs a decision
 
-- [ ] **search that can't get blocked**: duckduckgo's free html page isn't an official api and blocks automated use. options: brave search api (free plan, needs a free key), a self-hosted searxng, or just showing the search engine's own page
+- [x] **search that can't get blocked**: results now come as json from your own searxng server or the brave search api (settings → search)
 - [ ] **offline maps**: openstreetmap's tile servers don't allow bulk downloading for offline use. options: import offline map files (mbtiles / gpx), or a map provider whose terms allow offline downloads
 - [ ] rename the github repo to `fjordranger` (then update the local remote)
