@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Globe, Search } from "lucide-react";
 import { looksLikeUrl } from "../utils/url.ts";
 import { isFjordUrl } from "../utils/fjordUrl.ts";
@@ -11,15 +11,74 @@ interface AddressBarProps {
   allowOnline: boolean;
   onSearch: (query: string) => void;
   onVisit: (url: string) => void;
+  /** theme of the window, so the dropdown (drawn in its own overlay page) looks the same */
+  themeClass: string;
+  dark: boolean;
 }
 
-export default function AddressBar({ value, history, allowOnline, onSearch, onVisit }: AddressBarProps) {
+// the overlay page is a bit wider than the dropdown so its shadow isn't cut off
+const OVERLAY_PAD = 12;
+
+export default function AddressBar({ value, history, allowOnline, onSearch, onVisit, themeClass, dark }: AddressBarProps) {
   const [input, setInput] = useState(value);
+  const inputRef = useRef<HTMLInputElement>(null);
   const box = useSuggestionBox({ input, history, allowOnline, onSearch, onVisit });
+  // pages are drawn above the window's html, so the dropdown lives in an overlay on top of them
+  const overlay = window.electron?.suggestionsOverlay?.show ? window.electron.suggestionsOverlay : null;
 
   useEffect(() => {
     setInput(value);
   }, [value]);
+
+  // ctrl+l and new tabs focus the address bar
+  useEffect(
+    () =>
+      window.electron?.ui?.onFocusAddress(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      }),
+    [],
+  );
+
+  // latest values for the overlay's events
+  const latest = useRef(box);
+  latest.current = box;
+
+  useEffect(() => {
+    if (!overlay) return;
+    const offPick = overlay.onPicked?.((index) => {
+      const item = latest.current.items[index];
+      if (item) latest.current.pick(item);
+    });
+    const offHover = overlay.onHovered?.((index) => latest.current.setHighlighted(index));
+    const offDismiss = overlay.onDismiss?.(() => latest.current.close());
+    return () => {
+      offPick?.();
+      offHover?.();
+      offDismiss?.();
+      overlay.hide?.();
+    };
+  }, [overlay]);
+
+  const overlayKey = JSON.stringify([box.visible, box.items, box.highlighted, themeClass, dark]);
+  useEffect(() => {
+    if (!overlay) return;
+    if (!box.visible) {
+      overlay.hide?.();
+      return;
+    }
+    const place = () => {
+      const rect = box.containerRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      overlay.show?.(
+        { items: box.items, highlighted: box.highlighted, themeClass, dark },
+        { x: rect.left - OVERLAY_PAD, y: rect.bottom, width: rect.width + OVERLAY_PAD * 2 },
+      );
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [overlayKey]);
 
   return (
     <div ref={box.containerRef} className="relative w-full max-w-2xl">
@@ -37,6 +96,7 @@ export default function AddressBar({ value, history, allowOnline, onSearch, onVi
             />
           )}
           <input
+            ref={inputRef}
             type="text"
             value={input}
             onChange={(event) => {
@@ -50,7 +110,7 @@ export default function AddressBar({ value, history, allowOnline, onSearch, onVi
           />
         </div>
       </form>
-      {box.visible && (
+      {!overlay && box.visible && (
         <SuggestionList items={box.items} highlighted={box.highlighted} onPick={box.pick} onHover={box.setHighlighted} />
       )}
     </div>

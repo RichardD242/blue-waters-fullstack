@@ -13,7 +13,7 @@ const ONLINE_DELAY_MS = 150;
 const HISTORY_LIMIT = 5;
 
 /**
- * Local history matches right away, plus online suggestions (DuckDuckGo via the
+ * Local history matches right away, plus online suggestions (your search source, via the
  * Electron main process) 150 ms after the last keystroke. Private tabs and military mode never go online.
  */
 function useOnlineSuggestions(text: string, enabled: boolean): string[] {
@@ -144,6 +144,10 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
     setOpen(true);
   }
 
+  function close() {
+    setOpen(false);
+  }
+
   return {
     containerRef,
     items,
@@ -154,5 +158,6 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
     handleSubmit,
     handleKeyDown,
     handleTyping,
+    close,
   };
 }
