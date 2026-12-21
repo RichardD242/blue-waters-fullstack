@@ -24,6 +24,9 @@
 - [x] when duckduckgo shows its bot check, fall back to opening the normal duckduckgo results page instead of an error
 - [x] readme: modes section, white highlands, banners
 
+- [x] **real browser architecture**: the main process owns the tabs (WebContentsView), fjord:// pages, two preloads, sessions per environment, session restore, keyboard shortcuts
+- [x] app data moved from localStorage to the main process (with a one-time migration)
+
 ## later / needs a decision
 
 - [x] **search that can't get blocked**: results now come as json from your own searxng server or the brave search api (settings → search)

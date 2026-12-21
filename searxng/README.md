@@ -8,11 +8,14 @@ it answers in json, so there's no scraping and nothing to get blocked.
 
 you need [docker](https://docs.docker.com/get-docker/).
 
-1. put your own secret into `settings.yml` (`server.secret_key`), for example:
+1. **replace `secret_key` first.** open `settings.yml` and put your own random secret into
+   `server.secret_key`. make one with:
 
    ```bash
    node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
    ```
+
+   (or `openssl rand -hex 32`). don't commit your real secret.
 
 2. start the server (from this folder):
 

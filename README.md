@@ -59,6 +59,21 @@ second mode, designed for offline usage (hikers, field work):
 - searching without a connection tells you you're offline and points to your saved pages
 - keeps its own history, tabs and bookmarks, separate from the environments
 
+## architecture
+
+fjord ranger is built the way chromium-based browsers are:
+
+- **the main process owns the tabs.** every tab is a real chromium page (`WebContentsView`, see `electron/tabs.cjs`). only the active one is shown; the others stay alive in the background, so switching tabs never reloads (scroll position, forms and videos keep their state). restored tabs load lazily the first time you open them
+- **the window only draws the "chrome"**: tab bar, back / forward / reload, address bar and the toolbar buttons, plus the full-window screens (lock, welcome, name, environment picker). while one of those shows, no page is visible, and a locked app never shows a website
+- **fjord ranger's own pages are real pages at `fjord://` addresses** (like `chrome://`): `fjord://home`, `fjord://search?q=…`, `fjord://history`, `fjord://offline`, `fjord://settings`. they have real back / forward history. websites can't open them
+- **two preloads**: `preload-ui.cjs` for the window, `preload-fjord.cjs` for fjord pages (it exposes nothing on websites). websites run sandboxed with no node access, and every ipc channel checks who is asking
+- **sessions per environment**: blue waters, white highlands and offroad each have their own persistent session (separate logins and cookies); military mode and private tabs use in-memory sessions that are wiped
+- **data in the main process** (`electron/store.cjs`): `<userData>/app.json` plus `tabs.json`, `history.json` and `bookmarks.json` per environment. military mode keeps everything in memory only
+
+### keyboard
+
+ctrl/cmd + t new tab · + w close · + l address bar · + r / f5 reload · alt + ← / → back / forward · ctrl + tab / ctrl + shift + tab switch tabs · ctrl + 1…9 jump to a tab. they also work while a website has focus
+
 ## project structure
 
 ```
@@ -93,7 +108,7 @@ public/
 ├── whitehighlands/           logo, banner, picker photo
 └── modes/                    military + offroad banners
 
-electron/                     desktop app + backend: window, sessions, search (searxng / brave), settings, offline pages
+electron/                     main process: window, tabs (tabs.cjs), fjord:// (protocol.cjs), data (store.cjs), search, offline pages, preloads
 searxng/                      docker setup for your own search server
 ```
 
@@ -113,8 +128,9 @@ searxng/                      docker setup for your own search server
 ### browsing
 - one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
 - fjord ranger's own pages have their own addresses: `fjord://home`, `fjord://search?q=…`, `fjord://history`, `fjord://offline`, type one to go there
-- sites open right inside the app in a real electron `<webview>`
-- if a site takes too long to load, a banner offers to open it in your normal browser instead
+- every tab is a real chromium page that stays alive in the background (no reload when switching)
+- back, forward and reload (stop while loading) next to the address bar, tab icons from the site, loading spinner, middle-click closes a tab
+- links that open a new window (target=_blank, ctrl/middle-click) open a new tab instead
 - the address bar selects all its text on click so you can just start typing
 
 ### tabs
@@ -161,7 +177,7 @@ searxng/                      docker setup for your own search server
 - searches and live suggestions go from electron's main process to your searxng server or brave, with an honest `FjordRanger/<version>` user-agent (suggestions never in private tabs or military mode)
 - with searxng on your own computer, your searches only leave it through searxng
 - the brave key is encrypted with the system keychain (electron safeStorage), never stored as plain text and never visible to the page
-- websites run in a sandboxed webview with no access to node or the app
+- websites run in sandboxed chromium pages with no access to node, the app or fjord ranger's data
 
 ## tech stack
 
@@ -192,7 +208,7 @@ running `npm run dev` (plain vite, browser only) still works for ui work, but wi
 npm run electron:build
 ```
 
-this type-checks, builds the production bundle, and packages it with `electron-builder` into `release/` — an nsis installer on windows, a `.dmg` on macos, and an appimage on linux. visited sites render in a real `<webview>` instead of an iframe, so far fewer sites refuse to load.
+this type-checks, builds the production bundle, and packages it with `electron-builder` into `release/` — an nsis installer on windows, a `.dmg` on macos, and an appimage on linux. every tab is a real chromium page, so sites load like in any browser.
 
 # how to use
 
