@@ -1,6 +1,7 @@
 const { app, BrowserWindow, ipcMain, session, shell } = require("electron");
 const path = require("node:path");
-const { search } = require("./search.cjs");
+const searchService = require("./search/index.cjs");
+const searchSettings = require("./settings.cjs");
 const offline = require("./offline.cjs");
 
 // websites in military mode and in private tabs run in their own in-memory sessions
@@ -72,8 +73,27 @@ function createWindow() {
   });
 }
 
-// Search results (free, see search.cjs for the anti-block rules)
-ipcMain.handle("search", (_event, query, options) => search(query, { cache: options?.cache !== false }));
+// Search results from SearXNG or the Brave Search API (see electron/search/)
+ipcMain.handle("search", (_event, query, options) => searchService.search(query, { cache: options?.cache !== false }));
+
+// search settings live in the main process; the page never sees the brave key
+ipcMain.handle("search-settings:get", () => searchSettings.publicSettings());
+ipcMain.handle("search-settings:set", (_event, patch) => {
+  const input = patch && typeof patch === "object" ? patch : {};
+  if (typeof input.braveKey === "string") {
+    const saved = searchSettings.setBraveKey(input.braveKey);
+    if (!saved.ok) return saved;
+  }
+  if (input.removeBraveKey === true) searchSettings.removeBraveKey();
+  const { braveKey: _key, removeBraveKey: _remove, ...rest } = input;
+  const result = Object.keys(rest).length ? searchSettings.write(rest) : { ok: true };
+  if (!result.ok) return result;
+  searchService.clearCache();
+  return { ok: true, settings: searchSettings.publicSettings() };
+});
+ipcMain.handle("search-settings:test", (_event, provider) =>
+  searchService.test(["searxng", "brave"].includes(provider) ? provider : undefined).catch(() => ({ ok: false, message: "didn't work" })),
+);
 
 ipcMain.handle("session:clear", (_event, name) => clearSession(name).catch(() => false));
 
@@ -84,28 +104,9 @@ ipcMain.handle("offline:save", (_event, webContentsId) =>
 );
 ipcMain.handle("offline:remove", (_event, id) => offline.remove(String(id)).catch(() => false));
 
-// Live search suggestions from DuckDuckGo's free autocomplete (no key needed).
-// Response shape: ["query", ["s1", "s2", ...]]. Any failure or timeout -> [].
-const SUGGEST_TIMEOUT_MS = 2000;
-const SUGGEST_LIMIT = 6;
-
-ipcMain.handle("suggest", async (_event, query) => {
-  try {
-    if (typeof query !== "string") return [];
-    const trimmed = query.trim().slice(0, 200);
-    if (!trimmed) return [];
-
-    const url = `https://ac.duckduckgo.com/ac/?q=${encodeURIComponent(trimmed)}&type=list&kl=at-de`;
-    const response = await fetch(url, { signal: AbortSignal.timeout(SUGGEST_TIMEOUT_MS) });
-    if (!response.ok) return [];
-
-    const data = await response.json();
-    if (!Array.isArray(data) || !Array.isArray(data[1])) return [];
-    return data[1].filter((item) => typeof item === "string").slice(0, SUGGEST_LIMIT);
-  } catch {
-    return [];
-  }
-});
+// Live search suggestions from the same source as the results (2 s timeout, max 6, [] on any error).
+// Never called from private tabs or military mode (the page checks that before asking).
+ipcMain.handle("suggest", (_event, query) => searchService.suggest(query).catch(() => []));
 
 app.whenReady().then(() => {
   setupPrivateSessions();
