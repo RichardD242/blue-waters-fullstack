@@ -8,7 +8,7 @@ export const OFFROAD: BrowserTheme = {
   privateName: "Offroad",
   logo: null,
   invertLogoInDark: false,
-  tagline: "ready for the field",
+  tagline: "",
   forceDark: true,
   storagePrefix: "offroad:",
 };
