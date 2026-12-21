@@ -1,0 +1,21 @@
+# SearXNG settings for Fjord Ranger. Everything not listed here uses SearXNG's defaults.
+use_default_settings: true
+
+general:
+  instance_name: "fjord ranger search"
+
+server:
+  # REPLACE THIS with your own random secret before starting the server, e.g.:
+  #   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+  #   (or: openssl rand -hex 32)
+  secret_key: "change-me-to-a-long-random-secret"
+  # local, single user: no rate limiter needed
+  limiter: false
+
+search:
+  # json is what fjord ranger asks for
+  formats:
+    - html
+    - json
+  # suggestions while typing (fjord ranger asks /autocompleter)
+  autocomplete: "duckduckgo"
