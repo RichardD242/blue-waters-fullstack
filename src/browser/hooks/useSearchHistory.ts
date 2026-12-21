@@ -1,24 +1,29 @@
 import { useEffect, useState } from "react";
-import type { Store } from "../storage.ts";
 
-const KEY = "history";
-const MAX_ENTRIES = 50;
-
-/** record = false (military mode): nothing is ever added */
-export function useSearchHistory(store: Store, record = true) {
-  const [history, setHistory] = useState<string[]>(() => (record ? store.read<string[]>(KEY, []) : []));
+// search history of the current environment, kept by the main process
+// (military mode and private tabs never add anything; the main process enforces that)
+export function useSearchHistory() {
+  const bridge = window.electron?.history;
+  const [history, setHistory] = useState<string[]>([]);
 
   useEffect(() => {
-    if (record) store.write(KEY, history);
-  }, [history, record, store]);
+    if (!bridge) return;
+    let alive = true;
+    const load = () => bridge.get().then((list) => alive && setHistory(list));
+    load();
+    const off = bridge.onChanged((change) => change.kind === "history" && load());
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [bridge]);
 
   function addEntry(query: string) {
-    if (!record) return;
-    setHistory((current) => [query, ...current.filter((entry) => entry !== query)].slice(0, MAX_ENTRIES));
+    bridge?.add(query).then(setHistory);
   }
 
   function clearHistory() {
-    setHistory([]);
+    bridge?.clear().then(setHistory);
   }
 
   return { history, addEntry, clearHistory };

@@ -1,27 +1,23 @@
-import { useState } from "react";
-
-const STORAGE_KEY = "bluewaters:username";
+import { appActions, useAppState } from "../appState.ts";
 
 export function useUserName() {
-    const [name, setNameState] = useState<string | null>(() => localStorage.getItem(STORAGE_KEY));
+  const state = useAppState();
 
-    function setName(value: string) {
-        const trimmed = value.trim();
-        if (!trimmed) return;
-        localStorage.setItem(STORAGE_KEY, trimmed);
-        setNameState(trimmed);
-    }
+  function setName(value: string) {
+    const trimmed = value.trim();
+    if (!trimmed) return;
+    appActions.set({ name: trimmed });
+  }
 
-    // skipping stores an empty name: the question is answered, greetings just leave the name out
-    function skipName() {
-        localStorage.setItem(STORAGE_KEY, "");
-        setNameState("");
-    }
+  // skipping stores an empty name: the question is answered, greetings just leave the name out
+  function skipName() {
+    appActions.set({ name: "" });
+  }
 
-    function clearName() {
-        localStorage.removeItem(STORAGE_KEY);
-        window.location.reload();
-    }
+  // back to the welcome screen (the environment is asked again too)
+  function clearName() {
+    appActions.set({ name: null, environment: null });
+  }
 
-    return { name, hasName: name !== null, setName, skipName, clearName };
+  return { name: state.name, hasName: state.hasName, setName, skipName, clearName };
 }

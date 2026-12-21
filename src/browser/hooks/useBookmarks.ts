@@ -1,33 +1,29 @@
 import { useEffect, useState } from "react";
 import type { Bookmark } from "../types.ts";
-import type { Store } from "../storage.ts";
 
-const KEY = "bookmarks";
-
-function readBookmarks(store: Store): Bookmark[] {
-  const raw = store.read<Partial<Bookmark>[]>(KEY, []);
-  return (Array.isArray(raw) ? raw : [])
-    .filter((entry) => typeof entry.url === "string")
-    .map((entry) => ({ title: entry.title ?? entry.url!, url: entry.url!, description: entry.description ?? "" }));
-}
-
-export function useBookmarks(store: Store) {
-  const [bookmarks, setBookmarks] = useState<Bookmark[]>(() => readBookmarks(store));
+// bookmarks of the current environment, kept by the main process
+export function useBookmarks() {
+  const bridge = window.electron?.bookmarks;
+  const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
 
   useEffect(() => {
-    store.write(KEY, bookmarks);
-  }, [bookmarks, store]);
+    if (!bridge) return;
+    let alive = true;
+    const load = () => bridge.get().then((list) => alive && setBookmarks(list));
+    load();
+    const off = bridge.onChanged((change) => change.kind === "bookmarks" && load());
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [bridge]);
 
   function isBookmarked(url: string) {
     return bookmarks.some((bookmark) => bookmark.url === url);
   }
 
   function toggleBookmark(result: Bookmark) {
-    setBookmarks((current) =>
-      current.some((entry) => entry.url === result.url)
-        ? current.filter((entry) => entry.url !== result.url)
-        : [...current, result],
-    );
+    bridge?.toggle(result).then(setBookmarks);
   }
 
   return { bookmarks, isBookmarked, toggleBookmark };
