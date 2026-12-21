@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { MouseEvent } from "react";
 import { Check, Copy, Star } from "lucide-react";
 import type { SearchResult } from "../types.ts";
+import { faviconUrl } from "../utils/favicon.ts";
 
 interface ResultsListProps {
   results: SearchResult[];
@@ -38,7 +39,7 @@ function breadcrumb(url: string): string {
 }
 
 function favicon(url: string): string {
-  return `https://icons.duckduckgo.com/ip3/${hostname(url)}.ico`;
+  return faviconUrl(hostname(url));
 }
 
 export default function ResultsList({ results, isBookmarked, onToggleBookmark, onOpen, showFavicons = true, showBookmark = true }: ResultsListProps) {

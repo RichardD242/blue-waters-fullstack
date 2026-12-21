@@ -2,15 +2,13 @@ import { useEffect, useState } from "react";
 import { Loader2, WifiOff } from "lucide-react";
 import BookmarksPanel from "../components/BookmarksPanel.tsx";
 import ResultsList from "../components/ResultsList.tsx";
-import { SEARCH_ENGINES, searchUrl } from "../utils/url.ts";
-import type { SearchEngine } from "../utils/url.ts";
 import type { Bookmark, SearchResult, Tab } from "../types.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
+import type { SearchStatus } from "../../electron.d.ts";
 
 interface SearchViewProps {
   tab: Tab;
   mode: Mode;
-  engine: SearchEngine;
   bookmarks: Bookmark[];
   isBookmarked: (url: string) => boolean;
   onToggleBookmark: (result: SearchResult) => void;
@@ -19,12 +17,18 @@ interface SearchViewProps {
   onOpenOffline: () => void;
 }
 
-type Status = "idle" | "loading" | "error" | "no-internet" | "desktop-only";
+type Status = "idle" | "loading" | "desktop-only" | Exclude<SearchStatus, "ok">;
+
+const DEFAULT_MESSAGES: Partial<Record<Status, string>> = {
+  error: "something went wrong with the search, try again",
+  "not-configured": "choose a results source in settings → search",
+  "rate-limited": "too many searches right now, wait a moment and try again",
+  "desktop-only": "search results need the desktop app",
+};
 
 export default function SearchView({
   tab,
   mode,
-  engine,
   bookmarks,
   isBookmarked,
   onToggleBookmark,
@@ -33,9 +37,10 @@ export default function SearchView({
   onOpenOffline,
 }: SearchViewProps) {
   const [status, setStatus] = useState<Status>(tab.results ? "idle" : "loading");
+  const [message, setMessage] = useState("");
+  const [attempt, setAttempt] = useState(0);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const military = mode === "military";
-  const openOnEngine = () => onOpen(searchUrl(tab.query, engine));
 
   useEffect(() => {
     if (tab.results !== null) {
@@ -49,11 +54,12 @@ export default function SearchView({
       return;
     }
     if (!navigator.onLine) {
-      setStatus("no-internet");
+      setStatus("offline");
       return;
     }
 
     setStatus("loading");
+    setMessage("");
     const startedAt = performance.now();
     let cancelled = false;
 
@@ -63,23 +69,22 @@ export default function SearchView({
       if (response.status === "ok") {
         onResults(tab, response.results, performance.now() - startedAt);
         setStatus("idle");
-      } else if (response.status === "blocked") {
-        // duckduckgo wants a bot check: just show the search engine's own results page instead
-        openOnEngine();
       } else {
-        setStatus(navigator.onLine ? "error" : "no-internet");
+        setMessage(response.message ?? "");
+        setStatus(response.status);
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [tab.id, tab.query, tab.results]);
+  }, [tab.id, tab.query, tab.results, attempt]);
 
   const results = tab.results ?? [];
-  const engineButton = (
-    <button type="button" onClick={openOnEngine} className="text-(--accent) hover:underline">
-      open this search on {SEARCH_ENGINES[engine].label}
+  const problem = message || DEFAULT_MESSAGES[status];
+  const retry = (
+    <button type="button" onClick={() => setAttempt((n) => n + 1)} className="text-(--accent) hover:underline">
+      try again
     </button>
   );
 
@@ -107,14 +112,17 @@ export default function SearchView({
           searching
         </p>
       )}
-      {status === "error" && (
+      {(status === "error" || status === "rate-limited") && (
         <p className="pt-10 text-center text-slate-400 dark:text-slate-500">
-          couldn't reach the search, try again
+          {problem}
           <br />
-          or {engineButton}
+          {retry}
         </p>
       )}
-      {status === "no-internet" && (
+      {(status === "not-configured" || status === "desktop-only") && (
+        <p className="pt-10 text-center text-slate-400 dark:text-slate-500">{problem}</p>
+      )}
+      {status === "offline" && (
         <div className="flex flex-col items-center gap-3 pt-10 text-center text-slate-400 dark:text-slate-500">
           <WifiOff size={22} />
           <p>you're offline, searching needs an internet connection</p>
@@ -124,11 +132,6 @@ export default function SearchView({
             </button>
           )}
         </div>
-      )}
-      {status === "desktop-only" && (
-        <p className="pt-10 text-center text-slate-400 dark:text-slate-500">
-          search results need the desktop app, {engineButton}
-        </p>
       )}
       {status === "idle" && results.length > 0 && (
         <p className="w-full max-w-2xl px-4 pt-6 text-sm text-slate-400 dark:text-slate-500">

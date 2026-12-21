@@ -1,6 +1,5 @@
 import SearchBar from "../components/SearchBar.tsx";
 import SettingsPanel from "../components/SettingsPanel.tsx";
-import type { SearchEngine } from "../utils/url.ts";
 import type { BrowserTheme } from "../theme.ts";
 import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
@@ -15,8 +14,6 @@ interface HomeViewProps {
   history: string[];
   onSearch: (query: string) => void;
   onVisit: (url: string) => void;
-  engine: SearchEngine;
-  onChangeEngine: (engine: SearchEngine) => void;
   lock: LockControls;
   isPrivate: boolean;
   name: string;
@@ -35,8 +32,6 @@ export default function HomeView({
   history,
   onSearch,
   onVisit,
-  engine,
-  onChangeEngine,
   lock,
   isPrivate,
   name,
@@ -64,8 +59,6 @@ export default function HomeView({
         lock={lock}
         mode={mode}
         onChangeMode={onChangeMode}
-        engine={engine}
-        onChangeEngine={onChangeEngine}
         onChangeEnvironment={onChangeEnvironment}
         onClearName={onClearName}
       />

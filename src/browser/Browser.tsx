@@ -10,7 +10,6 @@ import OfflineView from "./views/OfflineView.tsx";
 import { useTabs } from "./hooks/useTabs.ts";
 import { useSearchHistory } from "./hooks/useSearchHistory.ts";
 import { useBookmarks } from "./hooks/useBookmarks.ts";
-import { useSearchEngine } from "./hooks/useSearchEngine.ts";
 import { createStore } from "./storage.ts";
 import { hostnameOf } from "./utils/url.ts";
 import type { BrowserTheme } from "./theme.ts";
@@ -49,15 +48,13 @@ export default function Browser({
   const military = mode === "military";
   const offroad = mode === "offroad";
 
-  // settings always live on this computer; data (tabs, history, bookmarks) only outside military mode
-  const settingsStore = useMemo(() => createStore(theme.storagePrefix, true), [theme.storagePrefix]);
+  // tabs, history and bookmarks: on this computer, except in military mode (memory only)
   const dataStore = useMemo(() => createStore(theme.storagePrefix, !military), [theme.storagePrefix, military]);
 
   const { tabs, activeTab, openTab, closeTab, setActiveId, updateTab } = useTabs(dataStore);
   const { dark, toggle } = darkMode;
   const { history, addEntry, clearHistory } = useSearchHistory(dataStore, !military);
   const { bookmarks, isBookmarked, toggleBookmark } = useBookmarks(dataStore);
-  const { engine, setEngine } = useSearchEngine(settingsStore);
 
   // webContents id of each tab's page, for "save offline"
   const pageIds = useRef(new Map<string, number>());
@@ -193,8 +190,6 @@ export default function Browser({
           history={history}
           onSearch={runSearch}
           onVisit={runVisit}
-          engine={engine}
-          onChangeEngine={setEngine}
           lock={lock}
           isPrivate={activeTab.private}
           name={name}
@@ -206,7 +201,6 @@ export default function Browser({
         <SearchView
           tab={activeTab}
           mode={mode}
-          engine={engine}
           bookmarks={bookmarks}
           isBookmarked={isBookmarked}
           onToggleBookmark={toggleBookmark}

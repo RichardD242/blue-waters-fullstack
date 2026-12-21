@@ -2,8 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Settings, X } from "lucide-react";
 import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
-import { SEARCH_ENGINES } from "../utils/url.ts";
-import type { SearchEngine } from "../utils/url.ts";
+import SearchSourceSettings from "./SearchSourceSettings.tsx";
 import { MODES } from "../../fjordranger/modes.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
 
@@ -15,13 +14,10 @@ interface SettingsPanelProps {
   lock: LockControls;
   mode: Mode;
   onChangeMode: (mode: Mode) => void;
-  engine: SearchEngine;
-  onChangeEngine: (engine: SearchEngine) => void;
   onChangeEnvironment: () => void;
   onClearName: () => void;
 }
 
-const ENGINE_ORDER: SearchEngine[] = ["duckduckgo", "startpage", "ecosia"];
 const MODE_ORDER: Mode[] = ["normal", "military", "offroad"];
 const STORAGE_PREFIXES = ["bluewaters:", "whitehighlands:", "fjordranger:", "military:", "offroad:"];
 
@@ -61,8 +57,6 @@ export default function SettingsPanel({
   lock,
   mode,
   onChangeMode,
-  engine,
-  onChangeEngine,
   onChangeEnvironment,
   onClearName,
 }: SettingsPanelProps) {
@@ -177,25 +171,12 @@ export default function SettingsPanel({
               </Section>
 
               <Section title="Search">
-                <Row label="Open full results on">
-                  <div className="flex gap-1 rounded-full bg-slate-100 p-1 dark:bg-slate-800">
-                    {ENGINE_ORDER.map((id) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => onChangeEngine(id)}
-                        aria-pressed={engine === id}
-                        className={
-                          engine === id
-                            ? "rounded-full bg-(--accent) px-3 py-1.5 text-xs font-medium text-(--accent-contrast)"
-                            : "rounded-full px-3 py-1.5 text-xs text-slate-500 transition-colors duration-150 hover:text-(--accent) dark:text-slate-400"
-                        }
-                      >
-                        {SEARCH_ENGINES[id].label}
-                      </button>
-                    ))}
-                  </div>
-                </Row>
+                <SearchSourceSettings
+                  Row={Row}
+                  buttonPrimary={buttonPrimary}
+                  buttonSecondary={buttonSecondary}
+                  inputClass={inputClass}
+                />
               </Section>
 
               <Section title="Security">
