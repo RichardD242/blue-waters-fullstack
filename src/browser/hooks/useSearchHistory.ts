@@ -23,7 +23,7 @@ export function useSearchHistory() {
   }
 
   function clearHistory() {
-    bridge?.clear().then(setHistory);
+    bridge?.clear?.().then(setHistory);
   }
 
   return { history, addEntry, clearHistory };

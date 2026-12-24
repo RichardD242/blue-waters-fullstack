@@ -148,13 +148,87 @@ function addHistory(key, query) {
   return next;
 }
 
-const clearHistory = (key) => writeData(key, "history", []);
+const clearHistory = (key) => {
+  writeData(key, "history", []);
+  writeData(key, "visits", []);
+};
+
+// ---------- browsing history (pages visited) ----------
+
+const MAX_VISITS = 2000;
+
+function getVisits(key) {
+  const list = readData(key, "visits", []);
+  return Array.isArray(list) ? list.filter((v) => v && typeof v.url === "string") : [];
+}
+
+/** military mode keeps no history at all */
+function addVisit(key, { url, title }) {
+  if (key === "military" || !/^https?:\/\//i.test(url)) return null;
+  const visit = { url: String(url).slice(0, 2000), title: String(title ?? "").slice(0, 300), time: Date.now() };
+  const previous = getVisits(key).filter((v) => v.url !== visit.url);
+  writeData(key, "visits", [visit, ...previous].slice(0, MAX_VISITS));
+  return visit;
+}
+
+/** a page's title arrived after the visit was recorded */
+function updateVisitTitle(key, url, title) {
+  if (key === "military") return null;
+  const list = getVisits(key);
+  const visit = list.find((v) => v.url === url);
+  if (!visit || !title || visit.title === title) return null;
+  visit.title = String(title).slice(0, 300);
+  writeData(key, "visits", list);
+  return visit;
+}
+
+function removeVisit(key, url) {
+  writeData(key, "visits", getVisits(key).filter((v) => v.url !== url));
+}
 
 function getBookmarks(key) {
   const list = readData(key, "bookmarks", []);
   return (Array.isArray(list) ? list : [])
     .filter((b) => b && typeof b.url === "string")
-    .map((b) => ({ title: String(b.title ?? b.url), url: b.url, description: String(b.description ?? "") }));
+    .map((b) => ({
+      title: String(b.title ?? b.url),
+      url: b.url,
+      description: String(b.description ?? ""),
+      folder: String(b.folder ?? ""),
+      addedAt: Number(b.addedAt) || 0,
+    }));
+}
+
+/** rename or move a bookmark to another folder */
+function updateBookmark(key, url, patch) {
+  if (key === "military") return getBookmarks(key);
+  const list = getBookmarks(key).map((b) =>
+    b.url === url
+      ? {
+          ...b,
+          title: typeof patch?.title === "string" && patch.title.trim() ? patch.title.trim().slice(0, 300) : b.title,
+          folder: typeof patch?.folder === "string" ? patch.folder.trim().slice(0, 100) : b.folder,
+        }
+      : b,
+  );
+  writeData(key, "bookmarks", list);
+  return list;
+}
+
+/** add bookmarks from another browser; existing addresses are kept as they are */
+function importBookmarks(key, incoming) {
+  if (key === "military") return { added: 0, list: getBookmarks(key) };
+  const list = getBookmarks(key);
+  const known = new Set(list.map((b) => b.url));
+  let added = 0;
+  for (const b of incoming) {
+    if (!/^https?:\/\//i.test(b.url) || known.has(b.url)) continue;
+    known.add(b.url);
+    list.push({ title: String(b.title || b.url).slice(0, 300), url: b.url, description: "", folder: String(b.folder ?? "").slice(0, 100), addedAt: Date.now() });
+    added++;
+  }
+  writeData(key, "bookmarks", list);
+  return { added, list };
 }
 
 function toggleBookmark(key, bookmark) {
@@ -162,7 +236,7 @@ function toggleBookmark(key, bookmark) {
   const list = getBookmarks(key);
   const next = list.some((b) => b.url === bookmark.url)
     ? list.filter((b) => b.url !== bookmark.url)
-    : [...list, { title: String(bookmark.title ?? bookmark.url), url: bookmark.url, description: String(bookmark.description ?? "") }];
+    : [...list, { title: String(bookmark.title ?? bookmark.url), url: bookmark.url, description: String(bookmark.description ?? ""), folder: "", addedAt: Date.now() }];
   writeData(key, "bookmarks", next);
   return next;
 }
@@ -258,8 +332,15 @@ module.exports = {
   getHistory,
   addHistory,
   clearHistory,
+  getVisits,
+  addVisit,
+  updateVisitTitle,
+  removeVisit,
+  DISK_KEYS,
   getBookmarks,
   toggleBookmark,
+  updateBookmark,
+  importBookmarks,
   migrate,
   clearAll,
 };

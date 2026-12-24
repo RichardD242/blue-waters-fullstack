@@ -4,7 +4,13 @@ export interface SearchResult {
   description: string;
 }
 
-export type Bookmark = SearchResult;
+export interface Bookmark {
+  title: string;
+  url: string;
+  description: string;
+  folder?: string;
+  addedAt?: number;
+}
 
 /** a tab as the main process reports it (tabs:state) */
 export interface TabState {
@@ -16,23 +22,81 @@ export interface TabState {
   canGoBack: boolean;
   canGoForward: boolean;
   private: boolean;
+  /** the page couldn't load (the window shows an error screen) */
+  error?: { code: number; description: string; url: string } | null;
+  crashed?: boolean;
+  /** the tab shows a saved offline copy */
+  offline?: { title: string; sourceUrl: string; savedAt: string; kind: string } | null;
 }
 
-/** what the results page works with */
-export interface SearchState {
-  id: string;
-  query: string;
-  results: SearchResult[] | null;
-  elapsedMs: number;
+/** an address bar / search box suggestion (built by the main process from local data) */
+export interface Suggestion {
+  type: "visit" | "search" | "device" | "tab" | "bookmark" | "history" | "page" | "saved";
+  label: string;
+  value: string;
+  detail?: string;
+  tabId?: string;
 }
 
-/** a page saved for offline reading (offroad mode) */
-export interface OfflinePage {
+/** one result of a search on this device (fjord://search) */
+export interface LocalResult {
   id: string;
+  type: "page" | "pdf" | "document" | "note" | "route" | "map" | "image" | "history" | "visit" | "bookmark";
   title: string;
   url: string;
-  file: string;
-  fileUrl: string;
+  /** text around the match; \u0002 … \u0003 mark the matching words */
+  snippet: string;
+  itemId?: string;
+  query?: string;
+  savedAt?: number;
+  size?: number;
+  /** true = really on this computer and usable offline */
+  available: boolean;
+}
+
+export interface LocalSearchResponse {
+  results: LocalResult[];
+  elapsedMs: number;
+  online: boolean;
+}
+
+export type LibraryKind = "page" | "pdf" | "document" | "note" | "route" | "map" | "image";
+
+/** something saved in the offline library */
+export interface LibraryItem {
+  id: string;
+  kind: LibraryKind;
+  fileType: string;
+  title: string;
+  sourceUrl: string;
   size: number;
   savedAt: string;
+  updatedAt?: string;
+  tags: string[];
+  body?: string;
+  meta?: Record<string, unknown>;
+  available: boolean;
+  fileUrl: string | null;
 }
+
+export interface RouteData {
+  name: string;
+  description: string;
+  waypoints: string[];
+  points: number;
+  km: number;
+  bounds: [number, number, number, number] | null;
+  line: [number, number][];
+}
+
+export interface DownloadItem {
+  id: string;
+  filename: string;
+  url: string;
+  state: "progressing" | "completed" | "cancelled" | "interrupted";
+  received: number;
+  total: number;
+  savePath: string;
+  startedAt: number;
+}
+

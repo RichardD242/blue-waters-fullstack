@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
 const SCHEME = "fjord";
-const PAGES = ["home", "search", "history", "offline", "settings", "suggestions"];
+const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "suggestions"];
 const DIST = path.resolve(__dirname, "..", "dist");
 
 /** must run before app "ready" */
@@ -69,7 +69,7 @@ function serveFjordOn(ses, devServerUrl) {
   handled.add(ses);
 }
 
-const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|suggestions)(?=$|[/?#])/i;
+const FJORD_URL = new RegExp(`^fjord://(${PAGES.join("|")})(?=$|[/?#])`, "i");
 const isFjordUrl = (value) => FJORD_URL.test(String(value));
 
 module.exports = { registerFjordScheme, serveFjordOn, isFjordUrl, PAGES };

@@ -32,7 +32,15 @@ const originOf = (url) => {
 class TabManager {
   /**
    * @param {Electron.BrowserWindow} win
-   * @param {{ devServerUrl?: string, onShortcut: (event: Electron.Event, input: Electron.Input) => void, onPageFocus: () => void, isOfflineFile: (url: string) => boolean }} options
+   * @param {{
+   *   devServerUrl?: string,
+   *   onShortcut: (event: Electron.Event, input: Electron.Input) => void,
+   *   onPageFocus: () => void,
+   *   isOfflineFile: (url: string) => boolean,
+   *   describeOffline: (url: string) => object | null,
+   *   onVisit: (tab: object, url: string) => void,
+   *   onTitle: (tab: object, url: string, title: string) => void,
+   * }} options
    */
   constructor(win, options) {
     this.win = win;
@@ -48,6 +56,7 @@ class TabManager {
     this.overlayData = null;
     this.overlayRect = null;
     this.overlayHeight = 0;
+    this.closed = []; // recently closed tabs, for "reopen closed tab"
   }
 
   // ---------- sessions ----------
@@ -88,6 +97,7 @@ class TabManager {
     this.tabs = [];
     this.activeId = null;
     this.dataKey = null;
+    this.closed = [];
     this.push();
   }
 
@@ -105,6 +115,8 @@ class TabManager {
       title,
       favicon: null,
       loading: false,
+      error: null, // { code, description, url } when the page couldn't load
+      crashed: false,
     };
     const index = afterId ? this.tabs.findIndex((t) => t.id === afterId) : -1;
     if (index >= 0) this.tabs.splice(index + 1, 0, tab);
@@ -155,6 +167,7 @@ class TabManager {
       tab.title = title;
       changed();
       this.scheduleSave();
+      if (!tab.private && !this.military) this.options.onTitle(tab, wc.getURL(), title);
     });
     wc.on("page-favicon-updated", (_event, favicons) => {
       // military mode: no favicons at all
@@ -167,6 +180,26 @@ class TabManager {
       tab.url = url;
       changed();
       this.scheduleSave();
+      if (!tab.private && !this.military && isWebUrl(url)) this.options.onVisit(tab, url);
+    });
+    // a new page starts: forget the old error / crash
+    wc.on("did-start-navigation", (details) => {
+      if (!details.isMainFrame || details.isSameDocument) return;
+      if (tab.error || tab.crashed) {
+        tab.error = null;
+        tab.crashed = false;
+        this.layout();
+        changed();
+      }
+    });
+    // the page couldn't load: the window shows a proper error screen (the address stays the real one)
+    wc.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+      if (!isMainFrame || code === -3) return; // -3 = aborted (stopped, or replaced by another navigation)
+      tab.error = { code, description, url };
+      tab.url = url || tab.url;
+      tab.loading = false;
+      this.layout();
+      changed();
     });
     wc.on("did-navigate-in-page", (_event, url, isMainFrame) => {
       if (!isMainFrame) return;
@@ -174,8 +207,10 @@ class TabManager {
       changed();
       this.scheduleSave();
     });
-    wc.on("render-process-gone", () => {
+    wc.on("render-process-gone", (_event, details) => {
       tab.loading = false;
+      if (details?.reason !== "clean-exit") tab.crashed = true;
+      this.layout();
       changed();
     });
     wc.on("focus", () => this.options.onPageFocus());
@@ -223,6 +258,9 @@ class TabManager {
     const index = this.tabs.findIndex((t) => t.id === id);
     if (index < 0) return;
     const [tab] = this.tabs.splice(index, 1);
+    if (!tab.private && !this.military && tab.url) {
+      this.closed = [{ url: tab.url, title: tab.title }, ...this.closed].slice(0, 25);
+    }
     this.destroyView(tab);
     if (this.tabs.length === 0) {
       this.create({ url: HOME });
@@ -234,6 +272,12 @@ class TabManager {
       this.push();
     }
     this.scheduleSave();
+  }
+
+  /** ctrl+shift+t */
+  reopenClosed() {
+    const last = this.closed.shift();
+    if (last) this.create({ url: last.url, title: last.title });
   }
 
   activate(id) {
@@ -287,7 +331,13 @@ class TabManager {
   }
 
   reload() {
-    this.active?.view?.webContents.reload();
+    const tab = this.active;
+    if (!tab?.view) return;
+    if (tab.error && tab.error.url) {
+      tab.view.webContents.loadURL(tab.error.url).catch(() => {});
+      return;
+    }
+    tab.view.webContents.reload();
   }
 
   stop() {
@@ -322,7 +372,7 @@ class TabManager {
     if (this.win.isDestroyed()) return;
     for (const tab of this.tabs) {
       if (!tab.view) continue;
-      const show = this.visible && this.bounds && tab.id === this.activeId;
+      const show = this.visible && this.bounds && tab.id === this.activeId && !tab.error && !tab.crashed;
       if (show) {
         if (!this.attached(tab.view)) this.win.contentView.addChildView(tab.view);
         tab.view.setBounds(this.bounds);
@@ -342,6 +392,7 @@ class TabManager {
   state() {
     return {
       activeId: this.activeId,
+      canReopen: this.closed.length > 0,
       tabs: this.tabs.map((t) => {
         const history = t.view?.webContents.navigationHistory;
         return {
@@ -353,6 +404,9 @@ class TabManager {
           canGoBack: Boolean(history?.canGoBack()),
           canGoForward: Boolean(history?.canGoForward()),
           private: t.private,
+          error: t.error,
+          crashed: t.crashed,
+          offline: this.options.describeOffline(t.url),
         };
       }),
     };

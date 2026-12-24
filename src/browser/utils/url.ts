@@ -1,4 +1,4 @@
-const URL_PATTERN = /^(https?:\/\/)?([\w-]+(\.[\w-]+)+)(\/[\w-./?%&=]*)?$/;
+const URL_PATTERN = /^(https?:\/\/)?(localhost|\d{1,3}(\.\d{1,3}){3}|[\w-]+(\.[\w-]+)+)(:\d{1,5})?(\/\S*)?$/i;
 
 export function looksLikeUrl(value: string): boolean {
   const trimmed = value.trim();
@@ -10,7 +10,8 @@ export function looksLikeUrl(value: string): boolean {
 
 export function normalizeUrl(value: string): string {
   const trimmed = value.trim();
-  return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return /^(localhost|\d{1,3}(\.\d{1,3}){3})(:\d+)?(\/|$)/i.test(trimmed) ? `http://${trimmed}` : `https://${trimmed}`;
 }
 
 export function hostnameOf(value: string): string {

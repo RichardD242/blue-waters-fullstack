@@ -11,9 +11,6 @@ interface HomeViewProps {
   onChangeMode: (mode: Mode) => void;
   dark: boolean;
   onToggleDark: () => void;
-  history: string[];
-  onSearch: (query: string) => void;
-  onVisit: (url: string) => void;
   lock: LockControls;
   isPrivate: boolean;
   name: string;
@@ -31,9 +28,6 @@ export default function HomeView({
   onChangeMode,
   dark,
   onToggleDark,
-  history,
-  onSearch,
-  onVisit,
   lock,
   isPrivate,
   name,
@@ -94,7 +88,7 @@ export default function HomeView({
         )}
       </div>
       {theme.tagline && <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">{theme.tagline}</p>}
-      <SearchBar history={history} allowOnline={!isPrivate && mode !== "military"} onSearch={onSearch} onVisit={onVisit} />
+      <SearchBar placeholder={mode === "offroad" ? "search saved pages and the web" : "search something"} />
     </main>
   );
 }

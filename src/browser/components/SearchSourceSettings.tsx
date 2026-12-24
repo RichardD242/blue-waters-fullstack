@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import type { SearchProvider, SearchSettings } from "../../electron.d.ts";
+import type { SearchEngine, SearchSettings } from "../../electron.d.ts";
 
 interface SearchSourceSettingsProps {
   /** same look as the other settings rows */
@@ -10,86 +10,49 @@ interface SearchSourceSettingsProps {
   inputClass: string;
 }
 
-const PROVIDERS: { id: SearchProvider; label: string }[] = [
-  { id: "searxng", label: "SearXNG" },
-  { id: "brave", label: "Brave" },
-  { id: "none", label: "None" },
-];
-
-type Note = { ok: boolean; text: string } | null;
-
-// where search results come from: your own SearXNG server, the Brave Search API, or nothing
-export default function SearchSourceSettings({ Row, buttonPrimary, buttonSecondary, inputClass }: SearchSourceSettingsProps) {
+// which website searches the web. Its own results page opens in the tab; nothing to set up.
+export default function SearchSourceSettings({ Row, buttonPrimary, inputClass }: SearchSourceSettingsProps) {
   const bridge = window.electron?.searchSettings;
   const [settings, setSettings] = useState<SearchSettings | null>(null);
-  const [address, setAddress] = useState("");
-  const [key, setKey] = useState("");
-  const [note, setNote] = useState<Note>(null);
-  const [busy, setBusy] = useState(false);
+  const [custom, setCustom] = useState("");
+  const [error, setError] = useState("");
 
   useEffect(() => {
     bridge?.get().then((loaded) => {
       setSettings(loaded);
-      setAddress(loaded.searxngUrl);
+      setCustom(loaded.customTemplate);
     });
   }, [bridge]);
 
-  if (!bridge) {
-    return (
-      <Row label="Results source">
-        <span className="text-sm text-slate-400 dark:text-slate-500">available in the desktop app</span>
-      </Row>
-    );
-  }
-  if (!settings) return null;
+  if (!bridge || !settings) return null;
 
-  async function save(patch: Parameters<NonNullable<typeof bridge>["set"]>[0]) {
+  async function save(patch: { engine?: SearchEngine; customTemplate?: string }) {
+    setError("");
     const result = await bridge!.set(patch);
-    if (result.ok) {
-      setSettings(result.settings);
-      setAddress(result.settings.searxngUrl);
-      return true;
-    }
-    setNote({ ok: false, text: result.error });
-    return false;
+    if (result.ok) setSettings(result.settings);
+    else setError(result.error);
+    return result.ok;
   }
 
-  async function test() {
-    setBusy(true);
-    setNote(null);
-    const result = await bridge!.test(settings!.provider);
-    setNote({ ok: result.ok, text: result.message });
-    setBusy(false);
-  }
-
-  async function saveAddress(event?: FormEvent) {
-    event?.preventDefault();
-    if (address.trim() === settings!.searxngUrl) return;
-    setNote(null);
-    await save({ searxngUrl: address });
-  }
-
-  async function saveKey(event: FormEvent) {
+  async function saveCustom(event: FormEvent) {
     event.preventDefault();
-    setNote(null);
-    if (await save({ braveKey: key })) setKey("");
+    await save({ customTemplate: custom, engine: "custom" });
   }
+
+  const options: { id: SearchEngine; label: string }[] = [...settings.engines, { id: "custom", label: "Custom" }];
 
   return (
     <>
-      <Row label="Results source">
-        <div className="flex gap-1 rounded-full bg-slate-100 p-1 dark:bg-slate-800">
-          {PROVIDERS.map(({ id, label }) => (
+      <Row label="Search engine">
+        <div className="flex flex-wrap gap-1 rounded-full bg-slate-100 p-1 dark:bg-slate-800">
+          {options.map(({ id, label }) => (
             <button
               key={id}
               type="button"
-              onClick={() => {
-                setNote(null);
-                save({ provider: id });
-              }}
-              aria-pressed={settings.provider === id}
+              onClick={() => (id === "custom" && !settings.customTemplate ? setSettings({ ...settings, engine: "custom" }) : save({ engine: id }))}
+              aria-pressed={settings.engine === id}
               className={
-                settings.provider === id
+                settings.engine === id
                   ? "rounded-full bg-(--accent) px-3 py-1.5 text-xs font-medium text-(--accent-contrast)"
                   : "rounded-full px-3 py-1.5 text-xs text-slate-500 transition-colors duration-150 hover:text-(--accent) dark:text-slate-400"
               }
@@ -99,73 +62,28 @@ export default function SearchSourceSettings({ Row, buttonPrimary, buttonSeconda
           ))}
         </div>
       </Row>
-
-      {settings.provider === "searxng" && (
-        <Row label="Server address">
-          <form onSubmit={saveAddress} className="flex items-center gap-2">
+      {settings.engine === "custom" && (
+        <Row label="Search address">
+          <form onSubmit={saveCustom} className="flex items-center gap-2">
             <input
               type="url"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-              onBlur={() => saveAddress()}
+              value={custom}
+              onChange={(event) => setCustom(event.target.value)}
+              placeholder="https://example.com/search?q=%s"
               spellCheck={false}
-              aria-label="searxng server address"
-              className={`${inputClass} w-64`}
+              aria-label="custom search address"
+              className={`${inputClass} w-72`}
             />
-            <button type="button" onClick={async () => (await saveAddress(), test())} disabled={busy} className={buttonSecondary}>
-              {busy ? "testing" : "test"}
+            <button type="submit" className={buttonPrimary}>
+              save
             </button>
           </form>
         </Row>
       )}
-
-      {settings.provider === "brave" && (
-        <Row label="API key">
-          {settings.hasBraveKey ? (
-            <>
-              <span className="text-sm text-slate-400 dark:text-slate-500">key saved</span>
-              <button type="button" onClick={test} disabled={busy} className={buttonSecondary}>
-                {busy ? "testing" : "test"}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNote(null);
-                  save({ removeBraveKey: true });
-                }}
-                className={buttonSecondary}
-              >
-                remove key
-              </button>
-            </>
-          ) : (
-            <form onSubmit={saveKey} className="flex items-center gap-2">
-              <input
-                type="password"
-                value={key}
-                onChange={(event) => setKey(event.target.value)}
-                placeholder="brave search api key"
-                autoComplete="off"
-                spellCheck={false}
-                aria-label="brave search api key"
-                className={`${inputClass} w-64`}
-              />
-              <button type="submit" disabled={!key.trim()} className={buttonPrimary}>
-                save
-              </button>
-            </form>
-          )}
-        </Row>
-      )}
-
-      {settings.provider === "brave" && settings.keyStorage === "session" && (
-        <p className="text-right text-sm text-slate-400 dark:text-slate-500">
-          this computer can't encrypt the key, it's only kept until you close the app
-        </p>
-      )}
-      {note && (
-        <p className={`text-right text-sm ${note.ok ? "text-slate-500 dark:text-slate-400" : "text-red-500"}`}>{note.text}</p>
-      )}
+      <p className="text-sm text-slate-400 dark:text-slate-500">
+        searches open on the engine's own website, in the tab. pages you saved are always searchable on this device.
+      </p>
+      {error && <p className="text-right text-sm text-red-500">{error}</p>}
     </>
   );
 }

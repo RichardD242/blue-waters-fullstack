@@ -1,29 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
-import { hostnameOf, looksLikeUrl, normalizeUrl } from "../utils/url.ts";
-import { isFjordUrl } from "../utils/fjordUrl.ts";
+import type { Suggestion } from "../types.ts";
+import { dispatchSearch, openSuggestion } from "../search.ts";
 
-export interface Suggestion {
-  type: "visit" | "search" | "history" | "online";
-  label: string;
-  value: string;
-}
+export type { Suggestion };
 
-const ONLINE_DELAY_MS = 150;
-const HISTORY_LIMIT = 5;
+const DELAY_MS = 40;
 
-/**
- * Local history matches right away, plus online suggestions (your search source, via the
- * Electron main process) 150 ms after the last keystroke. Private tabs and military mode never go online.
- */
-function useOnlineSuggestions(text: string, enabled: boolean): string[] {
+/** suggestions from this computer only (the main process builds them; nothing goes online) */
+function useLocalSuggestions(text: string, enabled: boolean): Suggestion[] {
   // remember which text a result belongs to, so answers for older input are never shown
-  const [result, setResult] = useState<{ text: string; items: string[] }>({ text: "", items: [] });
+  const [result, setResult] = useState<{ text: string; items: Suggestion[] }>({ text: "", items: [] });
 
   useEffect(() => {
     const suggest = window.electron?.suggest;
     if (!enabled || !text || !suggest) return;
-
     let cancelled = false;
     const timer = setTimeout(() => {
       suggest(text)
@@ -31,8 +22,7 @@ function useOnlineSuggestions(text: string, enabled: boolean): string[] {
           if (!cancelled) setResult({ text, items: Array.isArray(items) ? items : [] });
         })
         .catch(() => {});
-    }, ONLINE_DELAY_MS);
-
+    }, DELAY_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -42,77 +32,28 @@ function useOnlineSuggestions(text: string, enabled: boolean): string[] {
   return enabled && result.text === text ? result.items : [];
 }
 
-interface SuggestionBoxOptions {
-  input: string;
-  history: string[];
-  allowOnline: boolean;
-  onSearch: (query: string) => void;
-  onVisit: (url: string) => void;
-}
-
-export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisit }: SuggestionBoxOptions) {
+/** the address bar and the home search field share this: same suggestions, same keys, same search */
+export function useSuggestionBox({ input }: { input: string }) {
   const [open, setOpen] = useState(false);
   const [highlighted, setHighlighted] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) setOpen(false);
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const trimmed = input.trim();
-  const lower = trimmed.toLowerCase();
-  const online = useOnlineSuggestions(trimmed, open && allowOnline);
-
-  const items: Suggestion[] = [];
-  if (trimmed) {
-    items.push(
-      isFjordUrl(trimmed)
-        ? { type: "visit", label: `open ${trimmed.toLowerCase()}`, value: trimmed }
-        : looksLikeUrl(trimmed)
-        ? { type: "visit", label: `visit ${hostnameOf(trimmed)}`, value: trimmed }
-        : { type: "search", label: `search for "${trimmed}"`, value: trimmed },
-    );
-
-    const seen = new Set([lower]);
-    for (const entry of history) {
-      if (items.length > HISTORY_LIMIT) break;
-      const key = entry.toLowerCase();
-      if (key.includes(lower) && !seen.has(key)) {
-        seen.add(key);
-        items.push({ type: "history", label: entry, value: entry });
-      }
-    }
-    for (const entry of online) {
-      const key = entry.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        items.push({ type: "online", label: entry, value: entry });
-      }
-    }
-  }
-
+  const items = useLocalSuggestions(trimmed, open);
   const visible = open && items.length > 0;
-  const active = Math.min(highlighted, items.length - 1);
-
-  function go(value: string) {
-    setOpen(false);
-    if (isFjordUrl(value)) {
-      onVisit(value.trim());
-    } else if (looksLikeUrl(value)) {
-      onVisit(normalizeUrl(value));
-    } else {
-      onSearch(value.trim());
-    }
-  }
+  const active = Math.min(highlighted, Math.max(items.length - 1, 0));
 
   function pick(suggestion: Suggestion) {
-    go(suggestion.value);
+    setOpen(false);
+    openSuggestion(suggestion);
   }
 
   function handleSubmit(event: FormEvent) {
@@ -122,7 +63,8 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
       pick(items[active]);
       return;
     }
-    go(trimmed);
+    setOpen(false);
+    dispatchSearch(trimmed);
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -144,10 +86,6 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
     setOpen(true);
   }
 
-  function close() {
-    setOpen(false);
-  }
-
   return {
     containerRef,
     items,
@@ -158,6 +96,6 @@ export function useSuggestionBox({ input, history, allowOnline, onSearch, onVisi
     handleSubmit,
     handleKeyDown,
     handleTyping,
-    close,
+    close: () => setOpen(false),
   };
 }

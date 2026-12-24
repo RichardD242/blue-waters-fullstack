@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Search, Trash2, WifiOff } from "lucide-react";
-import type { OfflinePage } from "../types.ts";
+import type { LibraryItem } from "../types.ts";
 
 interface OfflineViewProps {
-  onOpen: (page: OfflinePage) => void;
+  onOpen: (page: LibraryItem) => void;
 }
 
 function formatSize(bytes: number): string {
@@ -13,23 +13,23 @@ function formatSize(bytes: number): string {
 
 // offroad mode: pages saved to this computer, readable without internet
 export default function OfflineView({ onOpen }: OfflineViewProps) {
-  const [pages, setPages] = useState<OfflinePage[] | null>(null);
+  const [pages, setPages] = useState<LibraryItem[] | null>(null);
   const [filter, setFilter] = useState("");
   const [confirmId, setConfirmId] = useState<string | null>(null);
 
   useEffect(() => {
-    window.electron?.offline?.list().then(setPages);
+    window.electron?.library?.list().then(setPages);
   }, []);
 
   async function handleRemove(id: string) {
-    await window.electron?.offline?.remove(id);
+    await window.electron?.library?.remove(id);
     setConfirmId(null);
     setPages((current) => (current ?? []).filter((page) => page.id !== id));
   }
 
   const needle = filter.trim().toLowerCase();
   const shown = (pages ?? []).filter(
-    (page) => !needle || page.title.toLowerCase().includes(needle) || page.url.toLowerCase().includes(needle),
+    (page) => !needle || page.title.toLowerCase().includes(needle) || page.sourceUrl.toLowerCase().includes(needle),
   );
 
   return (
@@ -69,7 +69,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                   {page.title}
                 </button>
                 <p className="truncate text-sm text-slate-400 dark:text-slate-500">
-                  {page.url} · {formatSize(page.size)} · {new Date(page.savedAt).toLocaleDateString()}
+                  {page.sourceUrl} · {formatSize(page.size)} · {new Date(page.savedAt).toLocaleDateString()}
                 </p>
               </div>
               {confirmId === page.id ? (

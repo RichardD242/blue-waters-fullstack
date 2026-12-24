@@ -1,17 +1,14 @@
-import type { Bookmark, OfflinePage, TabState } from "./browser/types.ts";
+import type { Bookmark, DownloadItem, LibraryItem, LocalSearchResponse, RouteData, Suggestion, TabState } from "./browser/types.ts";
 import type { EnvironmentId } from "./fjordranger/environments.ts";
 import type { Mode } from "./fjordranger/modes.ts";
 
-export type SearchStatus = "ok" | "error" | "offline" | "not-configured" | "rate-limited";
-export type SearchProvider = "searxng" | "brave" | "none";
+export type SearchEngine = "google" | "brave" | "duckduckgo" | "custom";
+export type SearchScope = "auto" | "web" | "local";
 
 export interface SearchSettings {
-  provider: SearchProvider;
-  searxngUrl: string;
-  language: string;
-  hasBraveKey: boolean;
-  /** "encrypted" = saved with the OS keychain, "session" = kept in memory until the app closes */
-  keyStorage: "encrypted" | "session";
+  engine: SearchEngine;
+  customTemplate: string;
+  engines: { id: Exclude<SearchEngine, "custom">; label: string }[];
 }
 
 /** app state kept by the main process (app.json); never contains the passcode hash */
@@ -29,11 +26,12 @@ export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | 
 
 export interface TabsSnapshot {
   activeId: string | null;
+  canReopen?: boolean;
   tabs: TabState[];
 }
 
 export interface SuggestionOverlayData {
-  items: { type: "visit" | "search" | "history" | "online"; label: string; value: string }[];
+  items: Suggestion[];
   highlighted: number;
   themeClass: string;
   dark: boolean;
@@ -73,7 +71,8 @@ export interface ElectronBridge {
     reload: () => void;
     stop: () => void;
     setBounds: (rect: { x: number; y: number; width: number; height: number }) => void;
-    saveOffline: () => Promise<{ ok: true; entry: OfflinePage } | { ok: false; error: string }>;
+    saveOffline: () => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
+    reopen: () => void;
     onState: (callback: (snapshot: TabsSnapshot) => void) => Unsubscribe;
   };
   /** window: show/hide + events; overlay page: data, pick, hover, size */
@@ -91,52 +90,56 @@ export interface ElectronBridge {
   };
   /** fjord pages only */
   page?: {
-    info: () => Promise<{ private: boolean; military: boolean }>;
+    info: () => Promise<{ private: boolean; military: boolean; mode: Mode; online: boolean }>;
     navigate: (url: string) => Promise<boolean>;
   };
-  /** fjord pages only: web search results (SearXNG or Brave), always resolves */
-  search?: (
-    query: string,
-    options?: { cache?: boolean },
-  ) => Promise<{
-    status: SearchStatus;
-    results: { title: string; url: string; description: string }[];
-    cached?: boolean;
-    /** extra hint for "error" / "not-configured" */
-    message?: string;
-    /** first run, search server never worked yet: show the "set up search" hint */
-    setupHint?: boolean;
-  }>;
-  /** live search suggestions, always resolves (empty array on any error) */
-  suggest: (query: string) => Promise<string[]>;
+  /** every search box: a website, a web search (provider page) or a search on this device */
+  searchDispatch: (text: string, scope?: SearchScope) => Promise<{ url: string; kind: "page" | "visit" | "web" | "local"; query?: string } | null>;
+  /** instant suggestions from this computer only (history, bookmarks, tabs, saved resources) */
+  suggest: (query: string) => Promise<Suggestion[]>;
+  openSuggestion: (item: Suggestion) => Promise<boolean>;
+  /** fjord pages only: search the local index */
+  localSearch?: (query: string) => Promise<LocalSearchResponse>;
   /** fjord pages only */
   searchSettings?: {
     get: () => Promise<SearchSettings>;
-    set: (patch: {
-      provider?: SearchProvider;
-      searxngUrl?: string;
-      language?: string;
-      braveKey?: string;
-      removeBraveKey?: boolean;
-    }) => Promise<{ ok: true; settings: SearchSettings } | { ok: false; error: string }>;
-    test: (provider?: SearchProvider) => Promise<{ ok: boolean; message: string }>;
+    set: (patch: { engine?: SearchEngine; customTemplate?: string }) => Promise<{ ok: true; settings: SearchSettings } | { ok: false; error: string }>;
   };
-  /** fjord pages only */
-  offline?: {
-    list: () => Promise<OfflinePage[]>;
+  /** fjord pages only: the offline library */
+  library?: {
+    list: () => Promise<LibraryItem[]>;
+    get: (id: string) => Promise<LibraryItem | null>;
+    open: (id: string) => Promise<boolean>;
+    update: (id: string, patch: { title?: string; tags?: string[]; body?: string }) => Promise<LibraryItem | null>;
     remove: (id: string) => Promise<boolean>;
+    createNote: (note: { title: string; body: string }) => Promise<LibraryItem>;
+    importFiles: () => Promise<{ added: LibraryItem[]; failed: { file: string; error: string }[] }>;
+    route: (id: string) => Promise<RouteData | null>;
+    onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
   history: {
     get: () => Promise<string[]>;
     add: (query: string) => Promise<string[]>;
-    clear: () => Promise<string[]>;
+    clear?: () => Promise<string[]>;
+    visits?: () => Promise<{ url: string; title: string; time: number }[]>;
+    removeVisit?: (url: string) => Promise<boolean>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
-  /** fjord pages only */
   bookmarks?: {
     get: () => Promise<Bookmark[]>;
     toggle: (bookmark: Bookmark) => Promise<Bookmark[]>;
+    update?: (url: string, patch: { title?: string; folder?: string }) => Promise<Bookmark[]>;
+    importFile?: () => Promise<{ added: number; error?: string } | null>;
+    exportFile?: () => Promise<boolean>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
+  };
+  downloads?: {
+    get: () => Promise<DownloadItem[]>;
+    cancel: (id: string) => void;
+    open: (id: string) => void;
+    show: (id: string) => void;
+    clear?: () => void;
+    onChanged: (callback: (list: DownloadItem[]) => void) => Unsubscribe;
   };
 }
 

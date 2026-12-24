@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { History, EyeOff, Download, Check, WifiOff, Loader2, Home, ArrowLeft, ArrowRight, RotateCw, X } from "lucide-react";
 import TabBar from "./components/TabBar.tsx";
 import AddressBar from "./components/AddressBar.tsx";
-import { useSearchHistory } from "./hooks/useSearchHistory.ts";
-import { addressFor, searchAddress } from "./utils/fjordUrl.ts";
+import { addressFor } from "./utils/fjordUrl.ts";
 import type { BrowserTheme } from "./theme.ts";
 import type { TabsSnapshot } from "../electron.d.ts";
 import { useDarkMode } from "../fjordranger/hooks/useDarkMode.ts";
@@ -26,7 +25,6 @@ export default function Browser({ theme, mode }: BrowserProps) {
   const offroad = mode === "offroad";
   const api = window.electron?.tabs;
   const { dark } = useDarkMode();
-  const { history, addEntry } = useSearchHistory();
   const [snapshot, setSnapshot] = useState<TabsSnapshot>({ activeId: null, tabs: [] });
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const pageArea = useRef<HTMLDivElement>(null);
@@ -66,13 +64,6 @@ export default function Browser({ theme, mode }: BrowserProps) {
   useEffect(() => {
     setSaveState("idle");
   }, [active?.id, active?.url]);
-
-  function runSearch(query: string) {
-    const trimmed = query.trim();
-    if (!trimmed) return;
-    addEntry(trimmed); // the main process skips this for private tabs and military mode
-    api?.navigate(searchAddress(trimmed));
-  }
 
   function runVisit(url: string) {
     api?.navigate(url);
@@ -134,10 +125,6 @@ export default function Browser({ theme, mode }: BrowserProps) {
           )}
           <AddressBar
             value={addressFor(active)}
-            history={history}
-            allowOnline={!active?.private && !military}
-            onSearch={runSearch}
-            onVisit={runVisit}
             themeClass={`${theme.className} ${theme.forceDark ? "dark" : ""}`}
             dark={dark || theme.forceDark}
           />

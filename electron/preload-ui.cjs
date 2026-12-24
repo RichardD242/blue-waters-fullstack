@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld("electron", {
     stop: () => ipcRenderer.send("tabs:stop"),
     setBounds: (rect) => ipcRenderer.send("tabs:bounds", rect),
     saveOffline: () => ipcRenderer.invoke("tabs:save-offline"),
+    reopen: () => ipcRenderer.send("tabs:reopen"),
     onState: on("tabs:state"),
   },
   suggestionsOverlay: {
@@ -46,7 +47,22 @@ contextBridge.exposeInMainWorld("electron", {
     onHovered: on("suggestions:hovered"),
     onDismiss: on("suggestions:dismiss"),
   },
+  // every search box goes through here: website, web search or search on this device
+  searchDispatch: (text, scope) => ipcRenderer.invoke("search:dispatch", String(text), scope ?? "auto"),
   suggest: (query) => ipcRenderer.invoke("suggest", String(query)).catch(() => []),
+  openSuggestion: (item) => ipcRenderer.invoke("suggestion:open", item),
+  bookmarks: {
+    get: () => ipcRenderer.invoke("bookmarks:get"),
+    toggle: (bookmark) => ipcRenderer.invoke("bookmarks:toggle", bookmark),
+    onChanged: on("data:changed"),
+  },
+  downloads: {
+    get: () => ipcRenderer.invoke("downloads:get"),
+    cancel: (id) => ipcRenderer.send("downloads:cancel", String(id)),
+    open: (id) => ipcRenderer.send("downloads:open", String(id)),
+    show: (id) => ipcRenderer.send("downloads:show", String(id)),
+    onChanged: on("downloads:changed"),
+  },
   history: {
     get: () => ipcRenderer.invoke("history:get"),
     add: (query) => ipcRenderer.invoke("history:add", String(query)),

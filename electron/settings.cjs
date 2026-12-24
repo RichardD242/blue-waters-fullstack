@@ -1,108 +1,73 @@
-// Search settings, kept by the main process (never in the page's localStorage).
-//   <userData>/search-settings.json  { provider, searxngUrl, language }
-//   <userData>/brave-key.bin         the Brave key, encrypted with Electron's safeStorage
-// If safeStorage isn't available, the key lives in memory for this session only.
+// Search settings, kept by the main process: <userData>/search-settings.json
+//   { engine: "google" | "brave" | "duckduckgo" | "custom", customTemplate: "https://…%s" }
+// Older versions stored { provider: "searxng" | "brave" | "none", searxngUrl, language } and an
+// encrypted brave api key; those are migrated once (the key file is no longer needed and removed).
 
-const { app, safeStorage } = require("electron");
+const { app } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const { PROVIDERS, DEFAULT_ENGINE, isValidTemplate } = require("./search/providers.cjs");
 
-const PROVIDERS = ["searxng", "brave", "none"];
-const DEFAULTS = { provider: "searxng", searxngUrl: "http://localhost:8888", language: "de-AT" };
+const ENGINES = [...Object.keys(PROVIDERS), "custom"];
 
 const settingsFile = () => path.join(app.getPath("userData"), "search-settings.json");
-const keyFile = () => path.join(app.getPath("userData"), "brave-key.bin");
+const oldKeyFile = () => path.join(app.getPath("userData"), "brave-key.bin");
 
-let sessionKey = null; // fallback when the key can't be encrypted
-
-function canEncrypt() {
-  try {
-    return safeStorage.isEncryptionAvailable();
-  } catch {
-    return false;
-  }
-}
-
-function isHttpUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "http:" || url.protocol === "https:";
-  } catch {
-    return false;
-  }
+function writeAtomic(file, value) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2));
+  fs.renameSync(`${file}.tmp`, file);
 }
 
 function read() {
+  let stored = {};
   try {
-    const stored = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
-    return {
-      provider: PROVIDERS.includes(stored.provider) ? stored.provider : DEFAULTS.provider,
-      searxngUrl: isHttpUrl(stored.searxngUrl) ? stored.searxngUrl : DEFAULTS.searxngUrl,
-      language: typeof stored.language === "string" && stored.language ? stored.language : DEFAULTS.language,
-    };
+    stored = JSON.parse(fs.readFileSync(settingsFile(), "utf8"));
   } catch {
-    return { ...DEFAULTS };
+    // first run or unreadable: defaults
   }
+  // migrate the old api-based settings once
+  if (stored.provider && !stored.engine) {
+    stored = { engine: stored.provider === "brave" ? "brave" : DEFAULT_ENGINE, customTemplate: "" };
+    try {
+      writeAtomic(settingsFile(), stored);
+      fs.rmSync(oldKeyFile(), { force: true });
+    } catch {
+      // keep working with the migrated values in memory
+    }
+  }
+  return {
+    engine: ENGINES.includes(stored.engine) ? stored.engine : DEFAULT_ENGINE,
+    customTemplate: typeof stored.customTemplate === "string" ? stored.customTemplate : "",
+  };
 }
 
 /** validates and saves; returns { ok: true, settings } or { ok: false, error } */
 function write(patch) {
-  const next = { ...read() };
-  if (patch.provider !== undefined) {
-    if (!PROVIDERS.includes(patch.provider)) return { ok: false, error: "unknown results source" };
-    next.provider = patch.provider;
+  const next = read();
+  if (patch.engine !== undefined) {
+    if (!ENGINES.includes(patch.engine)) return { ok: false, error: "unknown search engine" };
+    next.engine = patch.engine;
   }
-  if (patch.searxngUrl !== undefined) {
-    const url = String(patch.searxngUrl).trim().replace(/\/+$/, "");
-    if (!isHttpUrl(url)) return { ok: false, error: "the address must start with http:// or https://" };
-    next.searxngUrl = url;
+  if (patch.customTemplate !== undefined) {
+    const template = String(patch.customTemplate).trim();
+    if (template && !isValidTemplate(template)) {
+      return { ok: false, error: "use an https address with %s where the search goes" };
+    }
+    next.customTemplate = template;
   }
-  if (patch.language !== undefined) {
-    const language = String(patch.language).trim();
-    if (!/^[a-zA-Z]{2}(-[a-zA-Z]{2})?$/.test(language)) return { ok: false, error: "language should look like de-AT" };
-    next.language = language;
+  if (next.engine === "custom" && !isValidTemplate(next.customTemplate)) {
+    return { ok: false, error: "add a custom search address first" };
   }
-  fs.mkdirSync(path.dirname(settingsFile()), { recursive: true });
-  fs.writeFileSync(settingsFile(), JSON.stringify(next, null, 2));
-  return { ok: true, settings: next };
+  writeAtomic(settingsFile(), next);
+  return { ok: true, settings: publicSettings(next) };
 }
 
-function getBraveKey() {
-  if (sessionKey) return sessionKey;
-  if (!canEncrypt()) return null;
-  try {
-    return safeStorage.decryptString(Buffer.from(fs.readFileSync(keyFile(), "utf8"), "base64"));
-  } catch {
-    return null;
-  }
-}
-
-/** returns { ok, persisted } — persisted false means memory only (no OS encryption) */
-function setBraveKey(key) {
-  const trimmed = String(key ?? "").trim();
-  if (!trimmed) return { ok: false, error: "the key is empty" };
-  if (canEncrypt()) {
-    fs.mkdirSync(path.dirname(keyFile()), { recursive: true });
-    fs.writeFileSync(keyFile(), safeStorage.encryptString(trimmed).toString("base64"));
-    sessionKey = null;
-    return { ok: true, persisted: true };
-  }
-  sessionKey = trimmed;
-  return { ok: true, persisted: false };
-}
-
-function removeBraveKey() {
-  sessionKey = null;
-  fs.rmSync(keyFile(), { force: true });
-}
-
-/** everything the page may see: never the key itself */
-function publicSettings() {
+function publicSettings(current = read()) {
   return {
-    ...read(),
-    hasBraveKey: Boolean(getBraveKey()),
-    keyStorage: canEncrypt() ? "encrypted" : "session",
+    ...current,
+    engines: Object.entries(PROVIDERS).map(([id, p]) => ({ id, label: p.label })),
   };
 }
 
-module.exports = { read, write, getBraveKey, setBraveKey, removeBraveKey, publicSettings, isHttpUrl };
+module.exports = { read, write, publicSettings };

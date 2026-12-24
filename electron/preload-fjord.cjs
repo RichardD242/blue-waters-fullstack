@@ -27,29 +27,48 @@ if (window.location.protocol === "fjord:") {
       info: () => ipcRenderer.invoke("page:info"),
       navigate: (url) => ipcRenderer.invoke("page:navigate", String(url)),
     },
-    search: (query, options) =>
-      ipcRenderer
-        .invoke("search", String(query), { cache: options?.cache !== false })
-        .catch(() => ({ status: "error", results: [] })),
+    // every search box goes through here: website, web search or search on this device
+    searchDispatch: (text, scope) => ipcRenderer.invoke("search:dispatch", String(text), scope ?? "auto"),
     suggest: (query) => ipcRenderer.invoke("suggest", String(query)).catch(() => []),
+    openSuggestion: (item) => ipcRenderer.invoke("suggestion:open", item),
+    localSearch: (query) => ipcRenderer.invoke("local:search", String(query)),
     searchSettings: {
       get: () => ipcRenderer.invoke("search-settings:get"),
       set: (patch) => ipcRenderer.invoke("search-settings:set", patch).catch(() => ({ ok: false, error: "couldn't save" })),
-      test: (provider) => ipcRenderer.invoke("search-settings:test", provider).catch(() => ({ ok: false, message: "didn't work" })),
     },
-    offline: {
-      list: () => ipcRenderer.invoke("offline:list").catch(() => []),
-      remove: (id) => ipcRenderer.invoke("offline:remove", String(id)).catch(() => false),
+    library: {
+      list: () => ipcRenderer.invoke("library:list").catch(() => []),
+      get: (id) => ipcRenderer.invoke("library:get", String(id)),
+      open: (id) => ipcRenderer.invoke("library:open", String(id)),
+      update: (id, patch) => ipcRenderer.invoke("library:update", String(id), patch),
+      remove: (id) => ipcRenderer.invoke("library:remove", String(id)),
+      createNote: (note) => ipcRenderer.invoke("library:note", note),
+      importFiles: () => ipcRenderer.invoke("library:import"),
+      route: (id) => ipcRenderer.invoke("library:route", String(id)),
+      onChanged: on("data:changed"),
+    },
+    downloads: {
+      get: () => ipcRenderer.invoke("downloads:get"),
+      cancel: (id) => ipcRenderer.send("downloads:cancel", String(id)),
+      open: (id) => ipcRenderer.send("downloads:open", String(id)),
+      show: (id) => ipcRenderer.send("downloads:show", String(id)),
+      clear: () => ipcRenderer.send("downloads:clear"),
+      onChanged: on("downloads:changed"),
     },
     history: {
       get: () => ipcRenderer.invoke("history:get"),
       add: (query) => ipcRenderer.invoke("history:add", String(query)),
       clear: () => ipcRenderer.invoke("history:clear"),
+      visits: () => ipcRenderer.invoke("history:visits"),
+      removeVisit: (url) => ipcRenderer.invoke("history:remove-visit", String(url)),
       onChanged: on("data:changed"),
     },
     bookmarks: {
       get: () => ipcRenderer.invoke("bookmarks:get"),
       toggle: (bookmark) => ipcRenderer.invoke("bookmarks:toggle", bookmark),
+      update: (url, patch) => ipcRenderer.invoke("bookmarks:update", String(url), patch),
+      importFile: () => ipcRenderer.invoke("bookmarks:import"),
+      exportFile: () => ipcRenderer.invoke("bookmarks:export"),
       onChanged: on("data:changed"),
     },
     suggestionsOverlay: {

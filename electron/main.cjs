@@ -4,11 +4,15 @@
 //   fjord:// pages:    home, search, history, offline, settings, suggestions (protocol.cjs)
 //   data:              app.json + per-environment JSON files (store.cjs), military mode in memory
 
-const { app, BrowserWindow, ipcMain, session } = require("electron");
+const { app, BrowserWindow, dialog, ipcMain, net, session } = require("electron");
 const path = require("node:path");
-const searchService = require("./search/index.cjs");
+const fs = require("node:fs");
+const hybrid = require("./search/hybrid.cjs");
 const searchSettings = require("./settings.cjs");
-const offline = require("./offline.cjs");
+const library = require("./library.cjs");
+const localIndex = require("./localindex.cjs");
+const downloads = require("./downloads.cjs");
+const bookmarksIo = require("./bookmarks-io.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -44,6 +48,7 @@ function setupSessions() {
   // fjord:// must be served in every session a tab can use
   for (const ses of [session.defaultSession, ...[...Object.values(PARTITIONS), "private"].map((p) => session.fromPartition(p))]) {
     serveFjordOn(ses, DEV_SERVER_URL);
+    downloads.attach(ses);
   }
 }
 
@@ -147,6 +152,7 @@ function onShortcut(event, input) {
     fn();
   };
   if (mod && !input.shift && key === "t") return act(() => (tabs.create({ url: HOME }), focusAddressBar()));
+  if (mod && input.shift && key === "t") return act(() => tabs.reopenClosed());
   if (mod && key === "w") return act(() => tabs.close(tabs.activeId));
   if (mod && key === "l") return act(focusAddressBar);
   if ((mod && key === "r") || input.key === "F5") return act(() => tabs.reload());
@@ -178,7 +184,22 @@ function createWindow() {
   tabs = new TabManager(win, {
     devServerUrl: DEV_SERVER_URL,
     onShortcut,
-    isOfflineFile: offline.isOfflineFile,
+    isOfflineFile: library.isLibraryFile,
+    // a tab showing a saved copy says so (title, original source, saved date)
+    describeOffline: (url) => {
+      const item = library.itemForUrl(url);
+      return item ? { title: item.title, sourceUrl: item.sourceUrl, savedAt: item.savedAt, kind: item.kind } : null;
+    },
+    onVisit: (tab, url) => {
+      const key = tabs?.dataKey;
+      const visit = store.addVisit(key, { url, title: tab.title });
+      hybrid.indexVisit(key, visit);
+      broadcastData("history");
+    },
+    onTitle: (_tab, url, title) => {
+      const key = tabs?.dataKey;
+      hybrid.indexVisit(key, store.updateVisitTitle(key, url, title));
+    },
     // clicking into a page closes the address bar's dropdown
     onPageFocus: () => win?.webContents.send("suggestions:dismiss"),
   });
@@ -246,8 +267,9 @@ handle("app:migrate", ["ui"], (_event, _kind, data) => {
 handle("app:clear-all", ["ui", "fjord"], async () => {
   tabs?.unload();
   for (const name of [...Object.values(PARTITIONS), "private"]) await clearSession(name).catch(() => {});
-  for (const page of await offline.list()) await offline.remove(page.id);
+  library.clearAll();
   store.clearAll();
+  hybrid.rebuildAll();
   win?.webContents.reload();
   syncTabs();
   return true;
@@ -275,9 +297,10 @@ listen("tabs:forward", ["ui"], () => tabs?.forward());
 listen("tabs:reload", ["ui"], () => tabs?.reload());
 listen("tabs:stop", ["ui"], () => tabs?.stop());
 listen("tabs:bounds", ["ui"], (_event, rect) => tabs?.setBounds(rect));
+listen("tabs:reopen", ["ui"], () => tabs?.reopenClosed());
 handle("tabs:save-offline", ["ui"], async () => {
   const wc = tabs?.active?.view?.webContents;
-  return offline.save(wc).catch(() => ({ ok: false, error: "could not save this page" }));
+  return library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
 });
 
 // suggestion overlay: shown by the window, clicked in the overlay
@@ -297,88 +320,206 @@ function askerIsPrivate(event, kind) {
   return Boolean(tabs?.tabFor(event.sender)?.private);
 }
 
+const dataKey = () => tabs?.dataKey ?? store.dataKeyFor();
+const noTraces = (event, kind) => dataKey() === "military" || askerIsPrivate(event, kind);
+const isWebUrl = (url) => /^https?:\/\//i.test(String(url));
+
+/** load a url in the asking fjord page's own tab, or (for the window) in the active tab */
+function navigateFor(event, kind, url) {
+  if (kind === "ui") tabs?.navigate(url);
+  else event.sender.loadURL(url).catch(() => {});
+}
+
 handle("page:info", ["fjord", "overlay"], (event) => ({
   private: Boolean(tabs?.tabFor(event.sender)?.private),
   military: tabs?.dataKey === "military",
+  mode: store.getApp().mode,
+  online: net.isOnline(),
 }));
 
-// fjord pages may send their own tab to a website, another fjord page, or a saved offline page
+// fjord pages may send their own tab to a website, another fjord page, or a saved library file
 handle("page:navigate", ["fjord"], (event, _kind, url) => {
-  if (/^https?:\/\//i.test(url) || isFjordUrl(url) || offline.isOfflineFile(url)) {
+  if (isWebUrl(url) || isFjordUrl(url) || library.isLibraryFile(url)) {
     event.sender.loadURL(url).catch(() => {});
     return true;
   }
   return false;
 });
 
-// search results from SearXNG or the Brave Search API (see electron/search/); military mode never caches
-handle("search", ["fjord"], async (_event, _kind, query, options) => {
-  const military = tabs?.dataKey === "military";
-  const result = await searchService.search(query, { cache: !military && options?.cache !== false });
-  if (result.status === "ok" && !store.getApp().searchWorked) store.updateApp({ searchWorked: true });
-  // first run without a search server: the page shows a short "set up search" hint
-  if (result.status === "error" && !store.getApp().searchWorked && searchSettings.read().provider === "searxng") {
-    return { ...result, setupHint: true };
+// ---------- search: one way in for every search box ----------
+
+let lastDispatch = { key: "", at: 0 };
+
+handle("search:dispatch", ["ui", "fjord"], (event, kind, text, scope) => {
+  const target = hybrid.resolve(text, ["web", "local", "auto"].includes(scope) ? scope : "auto", store.getApp().mode);
+  if (!target) return null;
+  // the same thing twice in a row (double enter, double click) only opens once
+  const dedupeKey = `${event.sender.id}:${target.url}`;
+  if (lastDispatch.key === dedupeKey && Date.now() - lastDispatch.at < 700) return target;
+  lastDispatch = { key: dedupeKey, at: Date.now() };
+  if (target.query && !noTraces(event, kind)) {
+    store.addHistory(dataKey(), target.query);
+    hybrid.reindex(dataKey(), "history");
+    broadcastData("history");
   }
-  return result;
+  navigateFor(event, kind, target.url);
+  return target;
 });
 
-// live suggestions: never for private tabs or military mode
-handle("suggest", ["ui", "fjord"], (event, kind, query) => {
-  if (tabs?.dataKey === "military" || askerIsPrivate(event, kind)) return [];
-  return searchService.suggest(query).catch(() => []);
-});
-
-// search settings live in the main process; the page never sees the brave key
-handle("search-settings:get", ["fjord"], () => searchSettings.publicSettings());
-handle("search-settings:set", ["fjord"], (_event, _kind, patch) => {
-  const input = patch && typeof patch === "object" ? patch : {};
-  if (typeof input.braveKey === "string") {
-    const saved = searchSettings.setBraveKey(input.braveKey);
-    if (!saved.ok) return saved;
-  }
-  if (input.removeBraveKey === true) searchSettings.removeBraveKey();
-  const { braveKey: _key, removeBraveKey: _remove, ...rest } = input;
-  const result = Object.keys(rest).length ? searchSettings.write(rest) : { ok: true };
-  if (!result.ok) return result;
-  searchService.clearCache();
-  return { ok: true, settings: searchSettings.publicSettings() };
-});
-handle("search-settings:test", ["fjord"], (_event, _kind, provider) =>
-  searchService.test(["searxng", "brave"].includes(provider) ? provider : undefined).catch(() => ({ ok: false, message: "didn't work" })),
+// suggestions come only from this computer: history, bookmarks, open tabs, saved resources
+handle("suggest", ["ui", "fjord"], (_event, _kind, text) =>
+  hybrid.suggest(text, { key: dataKey(), tabs: tabs?.state().tabs ?? [], mode: store.getApp().mode }),
 );
 
-// offroad mode: offline pages
-handle("offline:list", ["fjord"], () => offline.list().catch(() => []));
-handle("offline:remove", ["fjord"], (_event, _kind, id) => offline.remove(String(id)).catch(() => false));
+handle("suggestion:open", ["ui", "fjord"], (event, kind, item) => {
+  if (!item || typeof item !== "object") return false;
+  const value = String(item.value ?? "");
+  if (item.type === "tab" && tabs?.tabs.some((t) => t.id === item.tabId)) {
+    tabs.activate(item.tabId);
+    return true;
+  }
+  if (["visit", "bookmark", "page", "tab"].includes(item.type) && (isWebUrl(value) || isFjordUrl(value))) {
+    navigateFor(event, kind, value);
+    return true;
+  }
+  if (item.type === "saved") return openLibraryItem(event, kind, value);
+  const scope = item.type === "device" ? "local" : item.type === "search" ? "web" : "auto";
+  const target = hybrid.resolve(value, scope, store.getApp().mode);
+  if (!target) return false;
+  if (target.query && !noTraces(event, kind)) {
+    store.addHistory(dataKey(), target.query);
+    hybrid.reindex(dataKey(), "history");
+    broadcastData("history");
+  }
+  navigateFor(event, kind, target.url);
+  return true;
+});
 
-// history + bookmarks of the current environment (military mode: memory, and no history at all)
-const dataKey = () => tabs?.dataKey ?? store.dataKeyFor();
+handle("local:search", ["fjord"], (_event, _kind, query) => hybrid.searchLocal(String(query ?? ""), dataKey()));
+
+handle("search-settings:get", ["fjord"], () => searchSettings.publicSettings());
+handle("search-settings:set", ["fjord"], (_event, _kind, patch) => searchSettings.write(patch && typeof patch === "object" ? patch : {}));
+
+// ---------- the offline library ----------
+
+library.setOnChange(() => {
+  hybrid.reindexLibrary();
+  broadcastData("library");
+});
+
+/** viewers for things chromium can't show by itself live at fjord://offline/<id> */
+function openLibraryItem(event, kind, id) {
+  const item = library.get(String(id));
+  if (!item) return false;
+  const viewer = ["note", "route", "map"].includes(item.kind);
+  if (!viewer && !item.available) return false;
+  navigateFor(event, kind, viewer ? `fjord://offline/${item.id}` : item.fileUrl);
+  return true;
+}
+
+handle("library:list", ["fjord"], () => library.list());
+handle("library:get", ["fjord"], (_event, _kind, id) => library.get(String(id)));
+handle("library:open", ["ui", "fjord"], (event, kind, id) => openLibraryItem(event, kind, id));
+handle("library:update", ["fjord"], (_event, _kind, id, patch) => library.update(String(id), patch ?? {}));
+handle("library:remove", ["fjord"], (_event, _kind, id) => library.remove(String(id)));
+handle("library:note", ["fjord"], (_event, _kind, note) => library.createNote(note ?? {}));
+handle("library:import", ["fjord"], async () => {
+  const picked = await dialog.showOpenDialog(win, {
+    title: "add files to the library",
+    properties: ["openFile", "multiSelections"],
+    filters: [{ name: "supported files", extensions: library.IMPORT_EXTENSIONS }],
+  });
+  if (picked.canceled) return { added: [], failed: [] };
+  return library.importFiles(picked.filePaths);
+});
+// route viewer: the gpx points (thinned out to keep it light)
+handle("library:route", ["fjord"], (_event, _kind, id) => {
+  const file = library.filePath(String(id));
+  if (!file || !fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, "utf8");
+  const info = library.readGpx(text);
+  const points = [...text.matchAll(/<(?:trkpt|rtept)\b[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"/gi)].map((m) => [Number(m[1]), Number(m[2])]);
+  const step = Math.max(1, Math.ceil(points.length / 4000));
+  return { ...info, line: points.filter((_p, i) => i % step === 0) };
+});
+
+// ---------- history (searches + pages visited) ----------
 
 handle("history:get", ["ui", "fjord"], () => store.getHistory(dataKey()));
+handle("history:visits", ["fjord"], () => store.getVisits(dataKey()).slice(0, 500));
 handle("history:add", ["ui", "fjord"], (event, kind, query) => {
-  if (askerIsPrivate(event, kind)) return store.getHistory(dataKey());
+  if (noTraces(event, kind)) return store.getHistory(dataKey());
   const list = store.addHistory(dataKey(), query);
+  hybrid.reindex(dataKey(), "history");
   broadcastData("history");
   return list;
+});
+handle("history:remove-visit", ["fjord"], (_event, _kind, url) => {
+  store.removeVisit(dataKey(), String(url));
+  hybrid.reindex(dataKey(), "history");
+  broadcastData("history");
+  return true;
 });
 handle("history:clear", ["fjord"], () => {
   store.clearHistory(dataKey());
+  hybrid.reindex(dataKey(), "history");
   broadcastData("history");
   return [];
 });
-handle("bookmarks:get", ["fjord"], () => store.getBookmarks(dataKey()));
-handle("bookmarks:toggle", ["fjord"], (_event, _kind, bookmark) => {
-  const list = store.toggleBookmark(dataKey(), bookmark);
+
+// ---------- bookmarks ----------
+
+const bookmarksChanged = () => {
+  hybrid.reindex(dataKey(), "bookmarks");
   broadcastData("bookmarks");
+};
+
+handle("bookmarks:get", ["ui", "fjord"], () => store.getBookmarks(dataKey()));
+handle("bookmarks:toggle", ["ui", "fjord"], (_event, _kind, bookmark) => {
+  const list = store.toggleBookmark(dataKey(), bookmark);
+  bookmarksChanged();
   return list;
 });
+handle("bookmarks:update", ["fjord"], (_event, _kind, url, patch) => {
+  const list = store.updateBookmark(dataKey(), String(url), patch ?? {});
+  bookmarksChanged();
+  return list;
+});
+handle("bookmarks:import", ["fjord"], async () => {
+  const picked = await dialog.showOpenDialog(win, {
+    title: "import bookmarks",
+    properties: ["openFile"],
+    filters: [{ name: "bookmarks file", extensions: ["html", "htm"] }],
+  });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  const stat = fs.statSync(picked.filePaths[0]);
+  if (stat.size > 20 * 1024 * 1024) return { added: 0, error: "this file is too big" };
+  const result = store.importBookmarks(dataKey(), bookmarksIo.parse(fs.readFileSync(picked.filePaths[0], "utf8")));
+  bookmarksChanged();
+  return { added: result.added };
+});
+handle("bookmarks:export", ["fjord"], async () => {
+  const picked = await dialog.showSaveDialog(win, { title: "export bookmarks", defaultPath: "fjord-ranger-bookmarks.html", filters: [{ name: "bookmarks file", extensions: ["html"] }] });
+  if (picked.canceled || !picked.filePath) return false;
+  fs.writeFileSync(picked.filePath, bookmarksIo.serialize(store.getBookmarks(dataKey())));
+  return true;
+});
+
+// ---------- downloads ----------
+
+downloads.onChange(() => broadcast("downloads:changed", downloads.snapshot()));
+handle("downloads:get", ["ui", "fjord"], () => downloads.snapshot());
+listen("downloads:cancel", ["ui", "fjord"], (_event, id) => downloads.cancel(String(id)));
+listen("downloads:open", ["ui", "fjord"], (_event, id) => downloads.open(String(id)));
+listen("downloads:show", ["ui", "fjord"], (_event, id) => downloads.showInFolder(String(id)));
+listen("downloads:clear", ["ui", "fjord"], () => downloads.clearFinished());
 
 // ---------- lifecycle ----------
 
 app.whenReady().then(() => {
   setupSessions();
   createWindow();
+  hybrid.rebuildAll();
   // the 30-minute auto-lock hides every page as soon as it kicks in
   setInterval(syncTabs, LOCK_CHECK_MS);
 
@@ -387,7 +528,10 @@ app.whenReady().then(() => {
   });
 });
 
-app.on("before-quit", () => tabs?.saveNow());
+app.on("before-quit", () => {
+  tabs?.saveNow();
+  localIndex.close();
+});
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

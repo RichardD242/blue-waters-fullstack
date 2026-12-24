@@ -7,10 +7,6 @@ import SuggestionList from "./SuggestionList.tsx";
 
 interface AddressBarProps {
   value: string;
-  history: string[];
-  allowOnline: boolean;
-  onSearch: (query: string) => void;
-  onVisit: (url: string) => void;
   /** theme of the window, so the dropdown (drawn in its own overlay page) looks the same */
   themeClass: string;
   dark: boolean;
@@ -19,10 +15,10 @@ interface AddressBarProps {
 // the overlay page is a bit wider than the dropdown so its shadow isn't cut off
 const OVERLAY_PAD = 12;
 
-export default function AddressBar({ value, history, allowOnline, onSearch, onVisit, themeClass, dark }: AddressBarProps) {
+export default function AddressBar({ value, themeClass, dark }: AddressBarProps) {
   const [input, setInput] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
-  const box = useSuggestionBox({ input, history, allowOnline, onSearch, onVisit });
+  const box = useSuggestionBox({ input });
   // pages are drawn above the window's html, so the dropdown lives in an overlay on top of them
   const overlay = window.electron?.suggestionsOverlay?.show ? window.electron.suggestionsOverlay : null;
 
@@ -104,7 +100,14 @@ export default function AddressBar({ value, history, allowOnline, onSearch, onVi
               box.handleTyping();
             }}
             onFocus={(event) => event.target.select()}
-            onKeyDown={box.handleKeyDown}
+            onKeyDown={(event) => {
+              // escape with no dropdown: put the page's real address back
+              if (event.key === "Escape" && !box.visible) setInput(value);
+              box.handleKeyDown(event);
+            }}
+            spellCheck={false}
+            autoComplete="off"
+            aria-label="address and search bar"
             placeholder="search or enter website"
             className="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-5 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
           />

@@ -1,28 +1,49 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import SearchView from "../browser/views/SearchView.tsx";
 import { useBookmarks } from "../browser/hooks/useBookmarks.ts";
-import type { SearchState } from "../browser/types.ts";
+import { dispatchSearch } from "../browser/search.ts";
+import type { LocalResult, LocalSearchResponse } from "../browser/types.ts";
 import { useMode } from "../fjordranger/hooks/useMode.ts";
 import { go, useTitle } from "./usePage.ts";
 
-// fjord://search?q=…
+// fjord://search?q=… — Fjord Ranger's own search of what's on this computer
 export default function SearchPage() {
   const query = new URLSearchParams(window.location.search).get("q")?.trim() ?? "";
-  const [search, setSearch] = useState<SearchState>({ id: "page", query, results: null, elapsedMs: 0 });
+  const [response, setResponse] = useState<LocalSearchResponse | null>(null);
   const { mode } = useMode();
   const { bookmarks, isBookmarked, toggleBookmark } = useBookmarks();
   useTitle(query || "search");
 
+  useEffect(() => {
+    let alive = true;
+    const search = window.electron?.localSearch;
+    if (!search || !query) {
+      setResponse({ results: [], elapsedMs: 0, online: navigator.onLine });
+      return;
+    }
+    search(query).then((r) => alive && setResponse(r));
+    return () => {
+      alive = false;
+    };
+  }, [query]);
+
+  function open(result: LocalResult) {
+    if (result.itemId) window.electron?.library?.open(result.itemId);
+    else if (result.type === "history") dispatchSearch(result.query ?? result.title, "web");
+    else if (result.url) go(result.url);
+  }
+
   return (
     <SearchView
-      tab={search}
+      query={query}
+      response={response}
       mode={mode}
       bookmarks={bookmarks}
       isBookmarked={isBookmarked}
       onToggleBookmark={toggleBookmark}
-      onResults={(_tab, results, elapsedMs) => setSearch((current) => ({ ...current, results, elapsedMs }))}
-      onOpen={go}
-      onOpenOffline={() => go("fjord://offline")}
+      onOpen={open}
+      onOpenUrl={go}
+      onSearchWeb={() => dispatchSearch(query, "web")}
     />
   );
 }

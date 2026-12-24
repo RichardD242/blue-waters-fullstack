@@ -4,15 +4,13 @@ import { useSuggestionBox } from "../hooks/useSuggestions.ts";
 import SuggestionList from "./SuggestionList.tsx";
 
 interface SearchBarProps {
-  history: string[];
-  allowOnline: boolean;
-  onSearch: (query: string) => void;
-  onVisit: (url: string) => void;
+  placeholder?: string;
 }
 
-export default function SearchBar({ history, allowOnline, onSearch, onVisit }: SearchBarProps) {
+// the big search field on the home page: same suggestions and the same search as the address bar
+export default function SearchBar({ placeholder = "search something" }: SearchBarProps) {
   const [value, setValue] = useState("");
-  const box = useSuggestionBox({ input: value, history, allowOnline, onSearch, onVisit });
+  const box = useSuggestionBox({ input: value });
 
   return (
     <div ref={box.containerRef} className="relative w-full max-w-3xl">
@@ -28,7 +26,8 @@ export default function SearchBar({ history, allowOnline, onSearch, onVisit }: S
               box.handleTyping();
             }}
             onKeyDown={box.handleKeyDown}
-            placeholder="search something"
+            placeholder={placeholder}
+            aria-label="search"
             autoFocus
             autoComplete="off"
             className="w-full rounded-2xl border border-slate-200 bg-white py-5 pl-14 pr-6 text-xl text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
