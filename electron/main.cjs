@@ -23,6 +23,14 @@ const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
 
 registerFjordScheme();
 
+// websites see the chromium fjord ranger is built on, like any chrome-based browser. electron's default
+// adds "Electron/…" and the app's name, which search engines treat as an automated client
+// ("unusual traffic" pages instead of results)
+app.userAgentFallback = app.userAgentFallback
+  .replace(/\sElectron\/[\d.]+/i, "")
+  .replace(new RegExp(`\\s${app.getName().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\/[\\d.]+`, "i"), "")
+  .replace(/\sfjord[-\s]?ranger\/[\d.]+/i, "");
+
 const DEV_SERVER_URL = process.env.ELECTRON_START_URL;
 const MEMORY_PARTITIONS = ["military"];
 const LOCK_CHECK_MS = 5000;
