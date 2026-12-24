@@ -47,6 +47,7 @@ const DEFAULT_APP = {
   unlockedAt: 0,
   migrated: false,
   searchWorked: false,
+  importOffered: false,
 };
 
 let appState = null;
@@ -82,6 +83,7 @@ function publicApp() {
     dark: s.dark ?? nativeTheme.shouldUseDarkColors,
     hasPasscode: Boolean(s.passcodeHash),
     locked: isLocked(s),
+    importOffered: Boolean(s.importOffered),
   };
 }
 
@@ -92,6 +94,7 @@ function setAppFields(patch) {
   if ("environment" in patch) next.environment = ENVIRONMENTS.includes(patch.environment) ? patch.environment : null;
   if ("mode" in patch && MODES.includes(patch.mode)) next.mode = patch.mode;
   if ("dark" in patch && typeof patch.dark === "boolean") next.dark = patch.dark;
+  if ("importOffered" in patch) next.importOffered = Boolean(patch.importOffered);
   return updateApp(next);
 }
 
@@ -155,7 +158,7 @@ const clearHistory = (key) => {
 
 // ---------- browsing history (pages visited) ----------
 
-const MAX_VISITS = 2000;
+const MAX_VISITS = 5000;
 
 function getVisits(key) {
   const list = readData(key, "visits", []);
@@ -180,6 +183,21 @@ function updateVisitTitle(key, url, title) {
   visit.title = String(title).slice(0, 300);
   writeData(key, "visits", list);
   return visit;
+}
+
+/** pages visited in another browser: merged, never duplicated, the newer visit wins */
+function mergeVisits(key, incoming) {
+  if (key === "military") return 0;
+  const byUrl = new Map(getVisits(key).map((v) => [v.url, v]));
+  let added = 0;
+  for (const v of incoming) {
+    if (!/^https?:\/\//i.test(v.url)) continue;
+    const known = byUrl.get(v.url);
+    if (!known) added++;
+    if (!known || (v.time || 0) > (known.time || 0)) byUrl.set(v.url, { url: v.url, title: v.title || known?.title || "", time: v.time || known?.time || 0 });
+  }
+  writeData(key, "visits", [...byUrl.values()].sort((x, y) => (y.time || 0) - (x.time || 0)).slice(0, MAX_VISITS));
+  return added;
 }
 
 function removeVisit(key, url) {
@@ -224,7 +242,7 @@ function importBookmarks(key, incoming) {
   for (const b of incoming) {
     if (!/^https?:\/\//i.test(b.url) || known.has(b.url)) continue;
     known.add(b.url);
-    list.push({ title: String(b.title || b.url).slice(0, 300), url: b.url, description: "", folder: String(b.folder ?? "").slice(0, 100), addedAt: Date.now() });
+    list.push({ title: String(b.title || b.url).slice(0, 300), url: b.url, description: "", folder: String(b.folder ?? "").slice(0, 200), addedAt: Number(b.addedAt) || Date.now() });
     added++;
   }
   writeData(key, "bookmarks", list);
@@ -336,6 +354,7 @@ module.exports = {
   addVisit,
   updateVisitTitle,
   removeVisit,
+  mergeVisits,
   DISK_KEYS,
   getBookmarks,
   toggleBookmark,

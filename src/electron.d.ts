@@ -20,9 +20,18 @@ export interface AppState {
   dark: boolean;
   hasPasscode: boolean;
   locked: boolean;
+  importOffered?: boolean;
 }
 
-export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark">>;
+export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark" | "importOffered">>;
+
+export interface ChromeProfile {
+  id: string;
+  name: string;
+  browser: string;
+  hasBookmarks: boolean;
+  hasHistory: boolean;
+}
 
 export interface SiteInfo {
   origin: string | null;
@@ -111,6 +120,13 @@ export interface ElectronBridge {
   site?: {
     info: () => Promise<SiteInfo | null>;
     setPermission: (name: string, state: "allow" | "block" | "ask") => Promise<boolean>;
+  };
+  /** read-only import from google chrome: bookmarks and history only */
+  chrome?: {
+    profiles: () => Promise<ChromeProfile[]>;
+    importData: (options: { profile: string; environment: "blue-waters" | "white-highlands"; bookmarks: boolean; history: boolean }) => Promise<
+      { ok: true; bookmarks: number; history: number; errors: string[] } | { ok: false; error: string }
+    >;
   };
   /** clear the current environment's history, cookies and site data, or site permissions */
   clearData?: (what: { history?: boolean; siteData?: boolean; permissions?: boolean }) => Promise<boolean>;

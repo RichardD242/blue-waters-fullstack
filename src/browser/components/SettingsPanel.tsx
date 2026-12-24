@@ -3,6 +3,8 @@ import type { FormEvent, ReactNode } from "react";
 import { Settings, X } from "lucide-react";
 import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
 import SearchSourceSettings from "./SearchSourceSettings.tsx";
+import ChromeImport from "../../fjordranger/components/ChromeImport.tsx";
+import { useAppState } from "../../fjordranger/appState.ts";
 import { MODES } from "../../fjordranger/modes.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
 
@@ -62,6 +64,7 @@ export default function SettingsPanel({
   onClearName,
 }: SettingsPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
+  const appEnvironment = useAppState().environment;
   const [editing, setEditing] = useState(false);
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -278,6 +281,13 @@ export default function SettingsPanel({
                     forget my name
                   </button>
                 </Row>
+              </Section>
+
+              <Section title="Import">
+                <Row label="From Chrome">
+                  <ChromeImport defaultEnvironment={appEnvironment ?? "blue-waters"} compact />
+                </Row>
+                <p className="text-right text-sm text-slate-400 dark:text-slate-500">other browsers: export their bookmarks as a file and import it on the bookmarks page</p>
               </Section>
 
               <Section title="Data">

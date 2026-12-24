@@ -23,6 +23,10 @@ if (window.location.protocol === "fjord:") {
       clearAll: () => ipcRenderer.invoke("app:clear-all"),
       onChanged: on("app:changed"),
     },
+    chrome: {
+      profiles: () => ipcRenderer.invoke("chrome:profiles"),
+      importData: (options) => ipcRenderer.invoke("chrome:import", options),
+    },
     clearData: (what) => ipcRenderer.invoke("data:clear", what),
     page: {
       info: () => ipcRenderer.invoke("page:info"),

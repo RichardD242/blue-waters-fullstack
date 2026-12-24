@@ -15,6 +15,7 @@ const localIndex = require("./localindex.cjs");
 const downloads = require("./downloads.cjs");
 const bookmarksIo = require("./bookmarks-io.cjs");
 const permissions = require("./permissions.cjs");
+const chromeImport = require("./chrome-import.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -633,6 +634,44 @@ handle("data:clear", ["ui", "fjord"], async (_event, _kind, what) => {
   if (what?.siteData) await clearSession(PARTITIONS[key]).catch(() => {});
   if (what?.permissions) permissions.clear(key);
   return true;
+});
+
+// ---------- import from chrome (read-only, bookmarks and history only) ----------
+
+const ENV_KEY = { "blue-waters": "bluewaters", "white-highlands": "whitehighlands" };
+
+handle("chrome:profiles", ["ui", "fjord"], () => {
+  try {
+    return chromeImport.profiles();
+  } catch {
+    return [];
+  }
+});
+handle("chrome:import", ["ui", "fjord"], async (_event, _kind, options) => {
+  const dir = chromeImport.dirFor(options?.profile);
+  const key = ENV_KEY[options?.environment];
+  if (!dir) return { ok: false, error: "that chrome profile couldn't be found" };
+  if (!key) return { ok: false, error: "choose blue waters or white highlands" };
+  const result = { ok: true, bookmarks: 0, history: 0, errors: [] };
+  if (options.bookmarks) {
+    try {
+      result.bookmarks = store.importBookmarks(key, chromeImport.readBookmarks(dir)).added;
+    } catch {
+      result.errors.push("chrome's bookmarks couldn't be read");
+    }
+  }
+  if (options.history) {
+    try {
+      result.history = store.mergeVisits(key, chromeImport.readHistory(dir));
+    } catch (error) {
+      result.errors.push(error.message);
+    }
+  }
+  // imported pages show up in search and suggestions right away
+  hybrid.reindex(key, "all");
+  broadcastData("bookmarks");
+  broadcastData("history");
+  return result;
 });
 
 // ---------- downloads ----------

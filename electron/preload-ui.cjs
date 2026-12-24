@@ -55,6 +55,10 @@ contextBridge.exposeInMainWorld("electron", {
     info: () => ipcRenderer.invoke("site:info"),
     setPermission: (name, state) => ipcRenderer.invoke("site:set-permission", String(name), String(state)),
   },
+  chrome: {
+    profiles: () => ipcRenderer.invoke("chrome:profiles"),
+    importData: (options) => ipcRenderer.invoke("chrome:import", options),
+  },
   clearData: (what) => ipcRenderer.invoke("data:clear", what),
   bookmarks: {
     get: () => ipcRenderer.invoke("bookmarks:get"),
