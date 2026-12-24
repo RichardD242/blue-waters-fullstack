@@ -179,7 +179,7 @@ electron/
 └── preload-ui.cjs, preload-fjord.cjs
 
 public/                       logos, banners, environment photos, mode banners
-                              fjordranger/about-hike.webp: the photo on fjord://about (git-ignored)
+                              fjordranger/about-hike.webp: the photo on fjord://about
 ```
 
 ## dev

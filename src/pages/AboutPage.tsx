@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useTitle } from "./usePage.ts";
 
-// the photograph lives at public/fjordranger/about-hike.webp (kept out of git, see .gitignore).
-// until it's there, an empty frame of the same size holds its place.
+// the photograph on this page: public/fjordranger/about-hike.webp (no location or camera metadata)
 const PHOTO = "./fjordranger/about-hike.webp";
 
 // fjord://about
