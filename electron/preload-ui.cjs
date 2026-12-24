@@ -24,6 +24,14 @@ contextBridge.exposeInMainWorld("electron", {
   ui: {
     setScreen: (screen) => ipcRenderer.send("ui:screen", String(screen)),
     onFocusAddress: on("ui:focus-address"),
+    onFind: on("ui:find"),
+    onSaving: on("ui:saving"),
+    onSaved: on("ui:saved"),
+  },
+  find: {
+    query: (text, options) => ipcRenderer.send("find:query", String(text), options ?? {}),
+    stop: () => ipcRenderer.send("find:stop"),
+    onResult: on("find:result"),
   },
   tabs: {
     get: () => ipcRenderer.invoke("tabs:get"),
@@ -38,6 +46,12 @@ contextBridge.exposeInMainWorld("electron", {
     setBounds: (rect) => ipcRenderer.send("tabs:bounds", rect),
     saveOffline: (packId) => ipcRenderer.invoke("tabs:save-offline", packId ?? null),
     reopen: () => ipcRenderer.send("tabs:reopen"),
+    move: (id, index) => ipcRenderer.send("tabs:move", String(id), Number(index)),
+    pin: (id, pinned) => ipcRenderer.send("tabs:pin", String(id), Boolean(pinned)),
+    duplicate: (id) => ipcRenderer.send("tabs:duplicate", String(id)),
+    mute: (id, muted) => ipcRenderer.send("tabs:mute", String(id), Boolean(muted)),
+    menu: (id) => ipcRenderer.send("tabs:menu", String(id)),
+    zoom: (delta) => ipcRenderer.send("tabs:zoom", Number(delta)),
     onState: on("tabs:state"),
   },
   suggestionsOverlay: {
@@ -72,6 +86,10 @@ contextBridge.exposeInMainWorld("electron", {
   downloads: {
     get: () => ipcRenderer.invoke("downloads:get"),
     cancel: (id) => ipcRenderer.send("downloads:cancel", String(id)),
+    pause: (id) => ipcRenderer.send("downloads:pause", String(id)),
+    resume: (id) => ipcRenderer.send("downloads:resume", String(id)),
+    retry: (id) => ipcRenderer.send("downloads:retry", String(id)),
+    clear: () => ipcRenderer.send("downloads:clear"),
     open: (id) => ipcRenderer.send("downloads:open", String(id)),
     show: (id) => ipcRenderer.send("downloads:show", String(id)),
     onChanged: on("downloads:changed"),

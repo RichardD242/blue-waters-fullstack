@@ -21,9 +21,12 @@ export interface AppState {
   hasPasscode: boolean;
   locked: boolean;
   importOffered?: boolean;
+  /** null = the system's downloads folder */
+  downloadFolder?: string | null;
+  askDownload?: boolean;
 }
 
-export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark" | "importOffered">>;
+export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark" | "importOffered" | "downloadFolder" | "askDownload">>;
 
 export interface ChromeProfile {
   id: string;
@@ -86,6 +89,15 @@ export interface ElectronBridge {
   ui?: {
     setScreen: (screen: "browser" | "fullscreen") => void;
     onFocusAddress: (callback: () => void) => Unsubscribe;
+    onFind?: (callback: (command: { open?: boolean; step?: number }) => void) => Unsubscribe;
+    onSaving?: (callback: (info: { id: string }) => void) => Unsubscribe;
+    onSaved?: (callback: (info: { id: string; ok: boolean; error: string }) => void) => Unsubscribe;
+  };
+  /** window only: find on page */
+  find?: {
+    query: (text: string, options?: { forward?: boolean; next?: boolean }) => void;
+    stop: () => void;
+    onResult: (callback: (result: { matches: number; active: number; final: boolean }) => void) => Unsubscribe;
   };
   /** window only */
   tabs?: {
@@ -101,6 +113,12 @@ export interface ElectronBridge {
     setBounds: (rect: { x: number; y: number; width: number; height: number }) => void;
     saveOffline: (packId?: string | null) => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
     reopen: () => void;
+    move?: (id: string, index: number) => void;
+    pin?: (id: string, pinned: boolean) => void;
+    duplicate?: (id: string) => void;
+    mute?: (id: string, muted: boolean) => void;
+    menu?: (id: string) => void;
+    zoom?: (delta: number) => void;
     onState: (callback: (snapshot: TabsSnapshot) => void) => Unsubscribe;
   };
   /** window: show/hide + events; overlay page: data, pick, hover, size */
@@ -197,6 +215,11 @@ export interface ElectronBridge {
   downloads?: {
     get: () => Promise<DownloadItem[]>;
     cancel: (id: string) => void;
+    pause?: (id: string) => void;
+    resume?: (id: string) => void;
+    retry?: (id: string) => void;
+    folder?: () => Promise<string>;
+    chooseFolder?: () => Promise<string | null>;
     open: (id: string) => void;
     show: (id: string) => void;
     clear?: () => void;

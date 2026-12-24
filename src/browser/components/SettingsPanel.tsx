@@ -64,7 +64,12 @@ export default function SettingsPanel({
   onClearName,
 }: SettingsPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
-  const appEnvironment = useAppState().environment;
+  const appState = useAppState();
+  const appEnvironment = appState.environment;
+  const [downloadFolder, setDownloadFolder] = useState("");
+  useEffect(() => {
+    window.electron?.downloads?.folder?.().then(setDownloadFolder);
+  }, [appState.downloadFolder]);
   const [editing, setEditing] = useState(false);
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -288,6 +293,30 @@ export default function SettingsPanel({
                   <ChromeImport defaultEnvironment={appEnvironment ?? "blue-waters"} compact />
                 </Row>
                 <p className="text-right text-sm text-slate-400 dark:text-slate-500">other browsers: export their bookmarks as a file and import it on the bookmarks page</p>
+              </Section>
+
+              <Section title="Downloads">
+                <Row label="Save files to" description={downloadFolder || undefined}>
+                  {appState.downloadFolder && (
+                    <button type="button" onClick={() => window.electron?.app.set({ downloadFolder: null })} className={buttonSecondary}>
+                      use downloads folder
+                    </button>
+                  )}
+                  <button type="button" onClick={() => window.electron?.downloads?.chooseFolder?.()} className={buttonSecondary}>
+                    change
+                  </button>
+                </Row>
+                <Row label="Ask where to save each file">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(appState.askDownload)}
+                    onClick={() => window.electron?.app.set({ askDownload: !appState.askDownload })}
+                    className={`flex h-6 w-11 items-center rounded-full px-0.5 transition-colors duration-150 ${appState.askDownload ? "bg-(--accent)" : "bg-slate-200 dark:bg-slate-700"}`}
+                  >
+                    <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform duration-150 ${appState.askDownload ? "translate-x-5" : "translate-x-0"}`} />
+                  </button>
+                </Row>
               </Section>
 
               <Section title="Data">

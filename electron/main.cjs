@@ -174,6 +174,16 @@ function onShortcut(event, input) {
   if (input.alt && input.key === "ArrowRight") return act(() => tabs.forward());
   if (mod && input.key === "Tab") return act(() => tabs.cycle(input.shift ? -1 : 1));
   if (mod && /^[1-9]$/.test(input.key)) return act(() => tabs.activateIndex(input.key === "9" ? -1 : Number(input.key) - 1));
+  // find on page
+  if (mod && !input.shift && key === "f") return act(() => (win?.webContents.focus(), win?.webContents.send("ui:find", { open: true })));
+  if (tabs.finding && (input.key === "F3" || (mod && key === "g"))) {
+    return act(() => win?.webContents.send("ui:find", { step: input.shift ? -1 : 1 }));
+  }
+  if (tabs.finding && input.key === "Escape") return act(() => (tabs.stopFind(), win?.webContents.send("ui:find", { open: false })));
+  // zoom: ctrl + / ctrl - / ctrl 0 (with or without shift, main keys and number pad)
+  if (mod && (input.key === "=" || input.key === "+" || input.code === "NumpadAdd")) return act(() => tabs.zoomActive(1));
+  if (mod && (input.key === "-" || input.key === "_" || input.code === "NumpadSubtract")) return act(() => tabs.zoomActive(-1));
+  if (mod && (input.key === "0" || input.code === "Numpad0")) return act(() => tabs.zoomActive(0));
 }
 
 // ---------- window ----------
@@ -214,6 +224,26 @@ function createWindow() {
       clearSession("private").catch(() => {});
       downloads.forgetPartition("private");
     },
+    onFound: (result) => win?.webContents.send("find:result", result),
+    hasDownloads: (contents) => downloads.busyFor(contents),
+    // right click, "search the web for …": a new tab next to the page, in the same kind of session
+    onSearch: (text, tab) => {
+      const target = hybrid.resolve(text, "web", store.getApp().mode);
+      if (!target) return;
+      if (target.query && !tab.private && tabs?.dataKey !== "military") {
+        store.addHistory(tabs.dataKey, target.query);
+        hybrid.reindex(tabs.dataKey, "history");
+        broadcastData("history");
+      }
+      tabs?.create({ url: target.url, private: tab.private, afterId: tab.id });
+    },
+    onSaveOffline: async (tab) => {
+      const wc = tab.view?.webContents;
+      if (!wc) return;
+      win?.webContents.send("ui:saving", { id: tab.id });
+      const result = await library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
+      win?.webContents.send("ui:saved", { id: tab.id, ok: result.ok, error: result.ok ? "" : result.error });
+    },
     onTitle: (_tab, url, title) => {
       const key = tabs?.dataKey;
       hybrid.indexVisit(key, store.updateVisitTitle(key, url, title));
@@ -228,6 +258,10 @@ function createWindow() {
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", (event) => event.preventDefault());
   win.webContents.on("before-input-event", onShortcut);
+  // the window's own page crashed: draw it again (the tabs live on in the main process)
+  win.webContents.on("render-process-gone", (_event, details) => {
+    if (details?.reason !== "clean-exit" && win && !win.isDestroyed()) win.webContents.reload();
+  });
   win.on("closed", () => {
     tabs?.saveNow();
     win = null;
@@ -317,6 +351,16 @@ listen("tabs:reload", ["ui"], () => tabs?.reload());
 listen("tabs:stop", ["ui"], () => tabs?.stop());
 listen("tabs:bounds", ["ui"], (_event, rect) => tabs?.setBounds(rect));
 listen("tabs:reopen", ["ui"], () => tabs?.reopenClosed());
+listen("tabs:move", ["ui"], (_event, id, index) => tabs?.move(String(id), Number(index)));
+listen("tabs:pin", ["ui"], (_event, id, pinned) => tabs?.setPinned(String(id), Boolean(pinned)));
+listen("tabs:duplicate", ["ui"], (_event, id) => tabs?.duplicate(String(id)));
+listen("tabs:mute", ["ui"], (_event, id, muted) => tabs?.setMuted(String(id), Boolean(muted)));
+listen("tabs:menu", ["ui"], (_event, id) => tabs?.tabMenu(String(id)));
+listen("tabs:zoom", ["ui"], (_event, delta) => tabs?.zoomActive(Math.sign(Number(delta) || 0)));
+listen("find:query", ["ui"], (_event, text, options) =>
+  tabs?.findInActive(String(text ?? ""), { forward: options?.forward !== false, next: Boolean(options?.next) }),
+);
+listen("find:stop", ["ui"], () => tabs?.stopFind());
 handle("tabs:save-offline", ["ui"], async (_event, _kind, packId) => {
   const wc = tabs?.active?.view?.webContents;
   const result = await library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
@@ -677,11 +721,29 @@ handle("chrome:import", ["ui", "fjord"], async (_event, _kind, options) => {
 // ---------- downloads ----------
 
 downloads.onChange(() => broadcast("downloads:changed", downloads.snapshot()));
+downloads.setPreferences(() => ({ folder: store.getApp().downloadFolder, ask: Boolean(store.getApp().askDownload) }));
 handle("downloads:get", ["ui", "fjord"], () => downloads.snapshot());
 listen("downloads:cancel", ["ui", "fjord"], (_event, id) => downloads.cancel(String(id)));
 listen("downloads:open", ["ui", "fjord"], (_event, id) => downloads.open(String(id)));
 listen("downloads:show", ["ui", "fjord"], (_event, id) => downloads.showInFolder(String(id)));
 listen("downloads:clear", ["ui", "fjord"], () => downloads.clearFinished());
+listen("downloads:pause", ["ui", "fjord"], (_event, id) => downloads.pause(String(id)));
+listen("downloads:resume", ["ui", "fjord"], (_event, id) => downloads.resume(String(id)));
+listen("downloads:retry", ["ui", "fjord"], (_event, id) => downloads.retry(String(id)));
+handle("downloads:folder", ["ui", "fjord"], () => downloads.downloadFolder());
+// the folder can only be picked in the system's own dialog, never typed in by a page
+handle("downloads:choose-folder", ["ui", "fjord"], async () => {
+  if (!win) return null;
+  const result = await dialog.showOpenDialog(win, {
+    title: "where should downloads go?",
+    defaultPath: downloads.downloadFolder(),
+    properties: ["openDirectory", "createDirectory"],
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  store.updateApp({ downloadFolder: result.filePaths[0] });
+  broadcastApp();
+  return result.filePaths[0];
+});
 
 // ---------- lifecycle ----------
 

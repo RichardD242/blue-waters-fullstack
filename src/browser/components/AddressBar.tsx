@@ -11,6 +11,9 @@ interface AddressBarProps {
   security?: "secure" | "insecure" | "internal" | "file" | "error";
   /** opens the site information menu under this button */
   onSiteInfo?: (rect: DOMRect) => void;
+  /** page zoom of the tab (1 = 100 %); anything else shows a small button that resets it */
+  zoom?: number;
+  onResetZoom?: () => void;
   /** theme of the window, so the dropdown (drawn in its own overlay page) looks the same */
   themeClass: string;
   dark: boolean;
@@ -19,7 +22,8 @@ interface AddressBarProps {
 // the overlay page is a bit wider than the dropdown so its shadow isn't cut off
 const OVERLAY_PAD = 12;
 
-export default function AddressBar({ value, security, onSiteInfo, themeClass, dark }: AddressBarProps) {
+export default function AddressBar({ value, security, onSiteInfo, zoom = 1, onResetZoom, themeClass, dark }: AddressBarProps) {
+  const zoomed = Math.abs(zoom - 1) > 0.001;
   const [input, setInput] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useSuggestionBox({ input });
@@ -120,8 +124,19 @@ export default function AddressBar({ value, security, onSiteInfo, themeClass, da
             autoComplete="off"
             aria-label="address and search bar"
             placeholder="search or enter website"
-            className="w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 pr-5 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+            className={`${zoomed ? "pr-20" : "pr-5"} w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500`}
           />
+          {zoomed && (
+            <button
+              type="button"
+              onClick={onResetZoom}
+              title="zoom, click to reset to 100 %"
+              aria-label={`zoom ${Math.round(zoom * 100)} percent, reset`}
+              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full px-2.5 py-1 text-xs tabular-nums text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-(--accent) dark:text-slate-400 dark:hover:bg-slate-700"
+            >
+              {Math.round(zoom * 100)} %
+            </button>
+          )}
         </div>
       </form>
       {!overlay && box.visible && (

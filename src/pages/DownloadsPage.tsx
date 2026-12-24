@@ -19,6 +19,9 @@ export default function DownloadsPage() {
     <DownloadsView
       downloads={downloads}
       onCancel={(id) => bridge?.cancel(id)}
+      onPause={(id) => bridge?.pause?.(id)}
+      onResume={(id) => bridge?.resume?.(id)}
+      onRetry={(id) => bridge?.retry?.(id)}
       onOpen={(id) => bridge?.open(id)}
       onShow={(id) => bridge?.show(id)}
       onClear={() => bridge?.clear?.()}

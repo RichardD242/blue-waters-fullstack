@@ -6,9 +6,24 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
 
+// where files go: { folder: string | null (null = the system's downloads folder), ask: boolean }
+let preferences = () => ({ folder: null, ask: false });
+
+function downloadFolder() {
+  const chosen = preferences().folder;
+  if (chosen) {
+    try {
+      if (fs.statSync(chosen).isDirectory()) return chosen;
+    } catch {
+      // the chosen folder is gone (unplugged drive, deleted): fall back to the downloads folder
+    }
+  }
+  return app.getPath("downloads");
+}
+
 /** like chrome: straight into the downloads folder, "name (1).ext" when the name is taken */
 function freePath(filename) {
-  const folder = app.getPath("downloads");
+  const folder = downloadFolder();
   fs.mkdirSync(folder, { recursive: true });
   const safe = path.basename(filename || "download").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_") || "download";
   const ext = path.extname(safe);
@@ -21,8 +36,10 @@ function freePath(filename) {
 }
 
 const MAX_KEPT = 50;
-const list = []; // newest first: { id, filename, url, state, received, total, savePath, startedAt }
+const list = []; // newest first: { id, filename, url, state, paused, received, total, savePath, startedAt }
 const items = new Map(); // id -> DownloadItem (only while it exists)
+const sessions = new Map(); // id -> the session it came from, for "retry"
+const owners = new Map(); // id -> webContents id of the tab that started it
 const attached = new WeakSet();
 let push = () => {};
 
@@ -33,13 +50,17 @@ function snapshot() {
 function attach(ses, partition = "default") {
   if (attached.has(ses)) return;
   attached.add(ses);
-  ses.on("will-download", (_event, item) => {
-    item.setSavePath(freePath(item.getFilename()));
+  ses.on("will-download", (_event, item, contents) => {
+    const target = freePath(item.getFilename());
+    // "ask where to save": chromium shows the save dialog when no path is set
+    if (preferences().ask) item.setSaveDialogOptions({ defaultPath: target });
+    else item.setSavePath(target);
     const entry = {
       id: randomUUID(),
       filename: item.getFilename(),
       url: item.getURL(),
       state: "progressing", // progressing | completed | cancelled | interrupted
+      paused: false,
       received: 0,
       total: item.getTotalBytes(),
       savePath: item.getSavePath(),
@@ -49,14 +70,19 @@ function attach(ses, partition = "default") {
     list.unshift(entry);
     list.splice(MAX_KEPT);
     items.set(entry.id, item);
+    sessions.set(entry.id, ses);
+    if (contents && !contents.isDestroyed()) owners.set(entry.id, contents.id);
     push();
 
     let last = 0;
     item.on("updated", (_e, state) => {
       entry.state = state === "interrupted" ? "interrupted" : "progressing";
+      entry.paused = item.isPaused();
+      entry.canResume = item.canResume();
       entry.received = item.getReceivedBytes();
       entry.total = item.getTotalBytes();
       entry.savePath = item.getSavePath();
+      if (entry.savePath) entry.filename = path.basename(entry.savePath);
       // no more than a few updates a second
       if (Date.now() - last > 250) {
         last = Date.now();
@@ -65,9 +91,13 @@ function attach(ses, partition = "default") {
     });
     item.once("done", (_e, state) => {
       entry.state = state; // completed | cancelled | interrupted
+      entry.paused = false;
       entry.received = item.getReceivedBytes();
       entry.savePath = item.getSavePath();
+      // cancelled in the save dialog: nothing was saved anywhere
+      if (state === "cancelled" && !entry.savePath) entry.savePath = "";
       items.delete(entry.id);
+      owners.delete(entry.id);
       if (entry.forget) list.splice(list.indexOf(entry), 1);
       push();
     });
@@ -76,6 +106,34 @@ function attach(ses, partition = "default") {
 
 function cancel(id) {
   items.get(id)?.cancel();
+}
+
+function pause(id) {
+  const item = items.get(id);
+  if (item && !item.isPaused()) item.pause();
+}
+
+function resume(id) {
+  const item = items.get(id);
+  if (item?.canResume()) item.resume();
+}
+
+/** a failed or cancelled download starts again from the same address (the old entry goes) */
+function retry(id) {
+  const entry = list.find((d) => d.id === id);
+  const ses = sessions.get(id);
+  if (!entry || !ses || entry.state === "progressing" || entry.state === "completed") return false;
+  list.splice(list.indexOf(entry), 1);
+  sessions.delete(id);
+  ses.downloadURL(entry.url);
+  push();
+  return true;
+}
+
+/** is a tab still downloading something? (such tabs are never put to sleep) */
+function busyFor(contents) {
+  for (const [id, owner] of owners) if (owner === contents.id && items.has(id)) return true;
+  return false;
 }
 
 function open(id) {
@@ -92,6 +150,7 @@ function showInFolder(id) {
 function forgetPartition(partition) {
   for (let i = list.length - 1; i >= 0; i--) {
     if (list[i].partition !== partition) continue;
+    sessions.delete(list[i].id);
     if (list[i].state === "progressing") list[i].forget = true;
     else list.splice(i, 1);
   }
@@ -99,8 +158,27 @@ function forgetPartition(partition) {
 }
 
 function clearFinished() {
-  for (let i = list.length - 1; i >= 0; i--) if (list[i].state !== "progressing") list.splice(i, 1);
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].state === "progressing") continue;
+    sessions.delete(list[i].id);
+    list.splice(i, 1);
+  }
   push();
 }
 
-module.exports = { attach, forgetPartition, snapshot, cancel, open, showInFolder, clearFinished, onChange: (fn) => (push = fn) };
+module.exports = {
+  attach,
+  forgetPartition,
+  snapshot,
+  cancel,
+  pause,
+  resume,
+  retry,
+  busyFor,
+  open,
+  showInFolder,
+  clearFinished,
+  downloadFolder,
+  setPreferences: (fn) => (preferences = fn),
+  onChange: (fn) => (push = fn),
+};

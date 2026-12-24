@@ -73,6 +73,11 @@ if (window.location.protocol === "fjord:") {
     downloads: {
       get: () => ipcRenderer.invoke("downloads:get"),
       cancel: (id) => ipcRenderer.send("downloads:cancel", String(id)),
+      pause: (id) => ipcRenderer.send("downloads:pause", String(id)),
+      resume: (id) => ipcRenderer.send("downloads:resume", String(id)),
+      retry: (id) => ipcRenderer.send("downloads:retry", String(id)),
+      folder: () => ipcRenderer.invoke("downloads:folder"),
+      chooseFolder: () => ipcRenderer.invoke("downloads:choose-folder"),
       open: (id) => ipcRenderer.send("downloads:open", String(id)),
       show: (id) => ipcRenderer.send("downloads:show", String(id)),
       clear: () => ipcRenderer.send("downloads:clear"),

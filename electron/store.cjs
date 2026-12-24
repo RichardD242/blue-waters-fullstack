@@ -48,6 +48,8 @@ const DEFAULT_APP = {
   migrated: false,
   searchWorked: false,
   importOffered: false,
+  downloadFolder: null, // null = the system's downloads folder
+  askDownload: false, // ask where to save every file
 };
 
 let appState = null;
@@ -84,6 +86,8 @@ function publicApp() {
     hasPasscode: Boolean(s.passcodeHash),
     locked: isLocked(s),
     importOffered: Boolean(s.importOffered),
+    downloadFolder: s.downloadFolder || null,
+    askDownload: Boolean(s.askDownload),
   };
 }
 
@@ -95,6 +99,9 @@ function setAppFields(patch) {
   if ("mode" in patch && MODES.includes(patch.mode)) next.mode = patch.mode;
   if ("dark" in patch && typeof patch.dark === "boolean") next.dark = patch.dark;
   if ("importOffered" in patch) next.importOffered = Boolean(patch.importOffered);
+  if ("askDownload" in patch) next.askDownload = Boolean(patch.askDownload);
+  // the folder itself is only set through the folder dialog (main process), or reset here
+  if ("downloadFolder" in patch && patch.downloadFolder === null) next.downloadFolder = null;
   return updateApp(next);
 }
 

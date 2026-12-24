@@ -27,6 +27,14 @@ export interface TabState {
   crashed?: boolean;
   /** what the site information button shows */
   security?: "secure" | "insecure" | "internal" | "file" | "error";
+  pinned?: boolean;
+  /** playing sound right now */
+  audible?: boolean;
+  muted?: boolean;
+  /** page zoom, 1 = 100 % */
+  zoom?: number;
+  /** put to sleep to save memory: it reloads when shown */
+  discarded?: boolean;
   /** the tab shows a saved offline copy */
   offline?: { title: string; sourceUrl: string; savedAt: string; kind: string } | null;
 }
@@ -115,6 +123,8 @@ export interface DownloadItem {
   filename: string;
   url: string;
   state: "progressing" | "completed" | "cancelled" | "interrupted";
+  paused?: boolean;
+  canResume?: boolean;
   received: number;
   total: number;
   savePath: string;

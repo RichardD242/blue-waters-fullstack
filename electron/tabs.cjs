@@ -3,7 +3,7 @@
 // window (over the page area); the others stay alive in the background, so switching never reloads.
 // The window UI only draws the tab bar + toolbar and gets "tabs:state" pushed on every change.
 
-const { WebContentsView, session, shell } = require("electron");
+const { WebContentsView, Menu, clipboard, session, shell } = require("electron");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const store = require("./store.cjs");
@@ -19,6 +19,11 @@ const PARTITIONS = {
 };
 const EXTERNAL_SCHEMES = ["mailto:", "tel:", "sms:"];
 const SAVE_DELAY_MS = 400;
+// chromium's zoom steps
+const ZOOM_STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+// background tabs nobody looked at for this long give their memory back (they reload when shown)
+const DISCARD_AFTER_MS = 30 * 60 * 1000;
+const DISCARD_CHECK_MS = 60 * 1000;
 
 const isWebUrl = (url) => /^https?:\/\//i.test(String(url));
 /** what the site information button shows */
@@ -30,6 +35,14 @@ function securityOf(url, error) {
   if (/^http:/i.test(url)) return "insecure";
   return "internal";
 }
+
+const hostOf = (url) => {
+  try {
+    return isWebUrl(url) ? new URL(url).host : "";
+  } catch {
+    return "";
+  }
+};
 
 const originOf = (url) => {
   try {
@@ -51,6 +64,10 @@ class TabManager {
    *   onVisit: (tab: object, url: string) => void,
    *   onTitle: (tab: object, url: string, title: string) => void,
    *   onLastPrivateClosed: () => void,
+   *   onFound: (result: object) => void,
+   *   onSearch: (text: string, tab: object) => void,
+   *   onSaveOffline: (tab: object) => void,
+   *   hasDownloads: (webContents: Electron.WebContents) => boolean,
    * }} options
    */
   constructor(win, options) {
@@ -68,6 +85,10 @@ class TabManager {
     this.overlayRect = null;
     this.overlayHeight = 0;
     this.closed = []; // recently closed tabs, for "reopen closed tab"
+    this.zoomMemory = new Map(); // private tabs and military mode: zoom only until they close
+    this.finding = null; // { id, text } while the find bar is open
+    this.discardTimer = setInterval(() => this.discardInactive(), DISCARD_CHECK_MS);
+    this.discardTimer.unref?.();
   }
 
   // ---------- sessions ----------
@@ -95,7 +116,7 @@ class TabManager {
       return;
     }
     // restored tabs load lazily: no page until a tab is shown for the first time
-    for (const t of list) this.create({ url: t.url, title: t.title, activate: false, lazy: true });
+    for (const t of list) this.create({ url: t.url, title: t.title, activate: false, lazy: true, pinned: Boolean(t.pinned) });
     const active = this.tabs[Math.min(Math.max(Number(saved.active) || 0, 0), this.tabs.length - 1)];
     this.activate(active.id);
   }
@@ -114,7 +135,7 @@ class TabManager {
 
   // ---------- tabs ----------
 
-  create({ url = HOME, private: isPrivate = false, activate = true, lazy = false, title = "", afterId = null } = {}) {
+  create({ url = HOME, private: isPrivate = false, activate = true, lazy = false, title = "", afterId = null, pinned = false } = {}) {
     if (!this.dataKey) return null;
     const priv = Boolean(isPrivate) && !this.military;
     const tab = {
@@ -128,9 +149,16 @@ class TabManager {
       loading: false,
       error: null, // { code, description, url } when the page couldn't load
       crashed: false,
+      pinned: Boolean(pinned) && !priv,
+      audible: false,
+      muted: false,
+      zoom: 1,
+      typed: false, // something was typed into this page: never discard it
+      lastActive: Date.now(),
     };
     const index = afterId ? this.tabs.findIndex((t) => t.id === afterId) : -1;
-    if (index >= 0) this.tabs.splice(index + 1, 0, tab);
+    if (tab.pinned) this.tabs.splice(this.pinnedCount(), 0, tab);
+    else if (index >= 0) this.tabs.splice(Math.max(index + 1, this.pinnedCount()), 0, tab);
     else this.tabs.push(tab);
     if (!lazy) this.ensureView(tab);
     if (activate) this.activate(tab.id);
@@ -157,6 +185,9 @@ class TabManager {
       },
     });
     tab.view = view;
+    tab.discarded = false;
+    tab.typed = false;
+    if (tab.muted) view.webContents.setAudioMuted(true);
     this.wire(tab);
     view.webContents.loadURL(tab.url).catch(() => {});
     return view;
@@ -189,6 +220,8 @@ class TabManager {
       // keep the icon when the page reloads itself on the same site (chromium doesn't resend an unchanged icon)
       if (originOf(url) !== originOf(tab.url)) tab.favicon = null;
       tab.url = url;
+      tab.typed = false;
+      this.applyZoom(tab);
       changed();
       this.scheduleSave();
       if (!tab.private && !this.military && isWebUrl(url)) this.options.onVisit(tab, url);
@@ -230,6 +263,25 @@ class TabManager {
     });
     wc.on("focus", () => this.options.onPageFocus());
 
+    // sound: the tab bar shows a speaker you can click to mute
+    wc.on("audio-state-changed", (event) => {
+      tab.audible = Boolean(event?.audible ?? wc.isCurrentlyAudible());
+      changed();
+    });
+
+    // ctrl + mouse wheel / pinch: chromium only reports it, the browser decides
+    wc.on("zoom-changed", (_event, direction) => {
+      if (tab.view) this.zoomTab(tab, direction === "in" ? 1 : -1);
+    });
+
+    // find on page: the window's find bar shows "3 of 12"
+    wc.on("found-in-page", (_event, result) => {
+      if (this.finding?.id !== tab.id) return;
+      this.options.onFound({ matches: result.matches, active: result.activeMatchOrdinal, final: result.finalUpdate });
+    });
+
+    wc.on("context-menu", (_event, params) => this.contextMenu(tab, params));
+
     // target=_blank, window.open, ctrl/middle-click: a new tab in the same session, never a popup window
     wc.setWindowOpenHandler(({ url, disposition }) => {
       const fromFjord = isFjordUrl(wc.getURL());
@@ -253,7 +305,10 @@ class TabManager {
       this.openExternal(url);
     });
 
-    wc.on("before-input-event", (event, input) => this.options.onShortcut(event, input));
+    wc.on("before-input-event", (event, input) => {
+      if (input.type === "keyDown" && !input.control && !input.meta && (input.key.length === 1 || input.key === "Backspace")) tab.typed = true;
+      this.options.onShortcut(event, input);
+    });
   }
 
   /** only well-known external schemes, and only from a navigation the page made (a click on a mailto: link) */
@@ -272,6 +327,7 @@ class TabManager {
   close(id) {
     const index = this.tabs.findIndex((t) => t.id === id);
     if (index < 0) return;
+    if (this.finding?.id === id) this.finding = null;
     const [tab] = this.tabs.splice(index, 1);
     const lastPrivate = tab.private && !this.tabs.some((t) => t.private);
     if (!tab.private && !this.military && tab.url) {
@@ -301,6 +357,10 @@ class TabManager {
   activate(id) {
     const tab = this.tabs.find((t) => t.id === id);
     if (!tab) return;
+    const previous = this.active;
+    if (previous) previous.lastActive = Date.now();
+    if (previous && previous.id !== id) this.stopFind();
+    tab.lastActive = Date.now();
     this.activeId = id;
     this.ensureView(tab);
     this.layout();
@@ -360,6 +420,260 @@ class TabManager {
 
   stop() {
     this.active?.view?.webContents.stop();
+  }
+
+  // ---------- arranging tabs ----------
+
+  pinnedCount() {
+    return this.tabs.filter((t) => t.pinned).length;
+  }
+
+  find(id) {
+    return this.tabs.find((t) => t.id === id) ?? null;
+  }
+
+  /** drag and drop in the tab bar: pinned tabs stay in front of the others */
+  move(id, toIndex) {
+    const from = this.tabs.findIndex((t) => t.id === id);
+    if (from < 0) return;
+    const [tab] = this.tabs.splice(from, 1);
+    const pinned = this.pinnedCount();
+    const lo = tab.pinned ? 0 : pinned;
+    const hi = tab.pinned ? pinned : this.tabs.length;
+    const index = Math.min(Math.max(Math.round(Number(toIndex) || 0), lo), hi);
+    this.tabs.splice(index, 0, tab);
+    this.push();
+    this.scheduleSave();
+  }
+
+  setPinned(id, pinned) {
+    const tab = this.find(id);
+    if (!tab || tab.private || tab.pinned === Boolean(pinned)) return;
+    this.tabs.splice(this.tabs.indexOf(tab), 1);
+    tab.pinned = Boolean(pinned);
+    // pinned: after the other pinned ones; unpinned: first of the others
+    this.tabs.splice(this.pinnedCount(), 0, tab);
+    this.push();
+    this.scheduleSave();
+  }
+
+  duplicate(id) {
+    const tab = this.find(id);
+    if (tab) this.create({ url: tab.url, title: tab.title, private: tab.private, afterId: tab.id });
+  }
+
+  /** every other tab, pinned ones stay */
+  closeOthers(id) {
+    for (const tab of [...this.tabs]) if (tab.id !== id && !tab.pinned) this.close(tab.id);
+    this.activate(id);
+  }
+
+  closeToTheRight(id) {
+    const index = this.tabs.findIndex((t) => t.id === id);
+    if (index < 0) return;
+    for (const tab of this.tabs.slice(index + 1)) if (!tab.pinned) this.close(tab.id);
+  }
+
+  setMuted(id, muted) {
+    const tab = this.find(id);
+    if (!tab) return;
+    tab.muted = Boolean(muted);
+    tab.view?.webContents.setAudioMuted(tab.muted);
+    this.push();
+  }
+
+  reloadTab(id) {
+    const tab = this.find(id);
+    if (!tab) return;
+    if (!tab.view) this.ensureView(tab);
+    else tab.view.webContents.reload();
+  }
+
+  /** right click on a tab */
+  tabMenu(id) {
+    const tab = this.find(id);
+    if (!tab || this.win.isDestroyed()) return;
+    const index = this.tabs.indexOf(tab);
+    const template = [
+      { label: "new tab to the right", click: () => this.create({ url: HOME, private: tab.private, afterId: tab.id }) },
+      { type: "separator" },
+      { label: "reload", click: () => this.reloadTab(id) },
+      { label: "duplicate", click: () => this.duplicate(id) },
+      ...(tab.private ? [] : [{ label: tab.pinned ? "unpin" : "pin", click: () => this.setPinned(id, !tab.pinned) }]),
+      { label: tab.muted ? "unmute site" : "mute site", click: () => this.setMuted(id, !tab.muted) },
+      { type: "separator" },
+      { label: "close", accelerator: "CmdOrCtrl+W", click: () => this.close(id) },
+      { label: "close other tabs", enabled: this.tabs.some((t) => t.id !== id && !t.pinned), click: () => this.closeOthers(id) },
+      { label: "close tabs to the right", enabled: this.tabs.slice(index + 1).some((t) => !t.pinned), click: () => this.closeToTheRight(id) },
+      { type: "separator" },
+      { label: "reopen closed tab", accelerator: "CmdOrCtrl+Shift+T", enabled: this.closed.length > 0, click: () => this.reopenClosed() },
+    ];
+    Menu.buildFromTemplate(template).popup({ window: this.win });
+  }
+
+  // ---------- right click on a page ----------
+
+  contextMenu(tab, params) {
+    const wc = tab.view?.webContents;
+    if (!wc || this.win.isDestroyed()) return;
+    const fjord = isFjordUrl(wc.getURL());
+    const link = params.linkURL;
+    const selection = String(params.selectionText ?? "").trim();
+    const flags = params.editFlags ?? {};
+    const groups = [];
+
+    if (isWebUrl(link)) {
+      groups.push([
+        { label: "open link in new tab", click: () => this.create({ url: link, private: tab.private, activate: false, afterId: tab.id }) },
+        ...(this.military || tab.private ? [] : [{ label: "open link in private tab", click: () => this.create({ url: link, private: true, afterId: tab.id }) }]),
+        { label: "copy link address", click: () => clipboard.writeText(link) },
+      ]);
+    } else if (/^mailto:/i.test(link ?? "")) {
+      groups.push([{ label: "copy email address", click: () => clipboard.writeText(decodeURIComponent(link.replace(/^mailto:/i, "").split("?")[0])) }]);
+    }
+
+    if (params.mediaType === "image" && params.srcURL) {
+      const src = params.srcURL;
+      groups.push([
+        ...(isWebUrl(src) ? [{ label: "open image in new tab", click: () => this.create({ url: src, private: tab.private, activate: false, afterId: tab.id }) }] : []),
+        ...(fjord ? [] : [{ label: "save image as…", click: () => wc.downloadURL(src) }]),
+        { label: "copy image", click: () => wc.copyImageAt(params.x, params.y) },
+        ...(isWebUrl(src) ? [{ label: "copy image address", click: () => clipboard.writeText(src) }] : []),
+      ]);
+    }
+
+    if (params.isEditable) {
+      groups.push([
+        { label: "undo", enabled: Boolean(flags.canUndo), click: () => wc.undo() },
+        { label: "redo", enabled: Boolean(flags.canRedo), click: () => wc.redo() },
+      ]);
+      groups.push([
+        { label: "cut", enabled: Boolean(flags.canCut), click: () => wc.cut() },
+        { label: "copy", enabled: Boolean(flags.canCopy), click: () => wc.copy() },
+        { label: "paste", enabled: Boolean(flags.canPaste), click: () => wc.paste() },
+        { label: "paste as plain text", enabled: Boolean(flags.canPaste), click: () => wc.pasteAndMatchStyle() },
+        { label: "select all", enabled: Boolean(flags.canSelectAll), click: () => wc.selectAll() },
+      ]);
+    } else if (selection) {
+      const short = selection.length > 32 ? `${selection.slice(0, 30)}…` : selection;
+      groups.push([
+        { label: "copy", click: () => wc.copy() },
+        { label: `search the web for “${short.replace(/\s+/g, " ")}”`, click: () => this.options.onSearch(selection, tab) },
+      ]);
+    }
+
+    // nothing specific under the mouse: the page itself
+    if (groups.length === 0) {
+      const history = wc.navigationHistory;
+      groups.push([
+        { label: "back", enabled: history.canGoBack(), click: () => history.goBack() },
+        { label: "forward", enabled: history.canGoForward(), click: () => history.goForward() },
+        { label: "reload", click: () => wc.reload() },
+      ]);
+      if (!fjord) {
+        groups.push([
+          ...(isWebUrl(wc.getURL()) ? [{ label: "save page offline", click: () => this.options.onSaveOffline(tab) }] : []),
+          { label: "print…", click: () => wc.print() },
+          { label: "copy page address", click: () => clipboard.writeText(wc.getURL()) },
+        ]);
+      }
+    }
+
+    const template = groups.flatMap((group, i) => (i === 0 ? group : [{ type: "separator" }, ...group]));
+    Menu.buildFromTemplate(template).popup({ window: this.win, frame: params.frame ?? undefined });
+  }
+
+  // ---------- zoom, remembered per site and environment ----------
+
+  zoomLevels() {
+    return this.military ? {} : store.readData(this.dataKey, "zoom", {});
+  }
+
+  storedZoom(tab) {
+    const host = hostOf(tab.url);
+    if (!host) return 1;
+    if (tab.private || this.military) return this.zoomMemory.get(`${tab.partition}|${host}`) ?? 1;
+    const level = Number(this.zoomLevels()[host]);
+    return ZOOM_STEPS.includes(level) ? level : 1;
+  }
+
+  applyZoom(tab) {
+    if (!tab.view) return;
+    tab.zoom = this.storedZoom(tab);
+    tab.view.webContents.setZoomFactor(tab.zoom);
+  }
+
+  /** delta: +1 bigger, -1 smaller, 0 back to 100 % */
+  zoomTab(tab, delta) {
+    if (!tab?.view) return;
+    const current = ZOOM_STEPS.reduce((best, z) => (Math.abs(z - tab.zoom) < Math.abs(best - tab.zoom) ? z : best), 1);
+    const index = ZOOM_STEPS.indexOf(current);
+    const next = delta === 0 ? 1 : ZOOM_STEPS[Math.min(Math.max(index + Math.sign(delta), 0), ZOOM_STEPS.length - 1)];
+    const host = hostOf(tab.url);
+    // every tab of the same site follows, like chrome
+    for (const t of this.tabs) {
+      if (t.partition !== tab.partition || (host ? hostOf(t.url) !== host : t !== tab)) continue;
+      t.zoom = next;
+      t.view?.webContents.setZoomFactor(next);
+    }
+    if (host) {
+      if (tab.private || this.military) this.zoomMemory.set(`${tab.partition}|${host}`, next);
+      else {
+        const levels = this.zoomLevels();
+        if (next === 1) delete levels[host];
+        else levels[host] = next;
+        store.writeData(this.dataKey, "zoom", levels);
+      }
+    }
+    this.push();
+  }
+
+  zoomActive(delta) {
+    this.zoomTab(this.active, delta);
+  }
+
+  // ---------- find on page ----------
+
+  findInActive(text, { forward = true, next = false } = {}) {
+    const tab = this.active;
+    const query = String(text ?? "").slice(0, 500);
+    if (!tab?.view) return;
+    if (!query) {
+      this.stopFind(true);
+      this.options.onFound({ matches: 0, active: 0, final: true });
+      return;
+    }
+    const again = next && this.finding?.id === tab.id && this.finding.text === query;
+    this.finding = { id: tab.id, text: query };
+    tab.view.webContents.findInPage(query, { forward, findNext: !again });
+  }
+
+  stopFind(keepOpen = false) {
+    const tab = this.finding ? this.find(this.finding.id) : null;
+    tab?.view?.webContents.stopFindInPage("keepSelection");
+    if (!keepOpen) this.finding = null;
+  }
+
+  // ---------- memory: long-unused background tabs are put to sleep ----------
+
+  discardInactive(now = Date.now(), afterMs = DISCARD_AFTER_MS) {
+    let changed = false;
+    for (const tab of this.tabs) {
+      const wc = tab.view?.webContents;
+      if (!wc || wc.isDestroyed() || tab.id === this.activeId) continue;
+      // never: private tabs (nothing could bring them back), fjord pages, sound, loading,
+      // typed input, running downloads, error screens
+      if (tab.private || !isWebUrl(tab.url) || tab.error || tab.crashed) continue;
+      if (tab.loading || tab.typed || tab.audible || wc.isCurrentlyAudible()) continue;
+      if (this.options.hasDownloads?.(wc)) continue;
+      if (now - (tab.lastActive || 0) < afterMs) continue;
+      this.destroyView(tab);
+      tab.discarded = true;
+      tab.loading = false;
+      changed = true;
+    }
+    if (changed) this.push();
+    return changed;
   }
 
   // ---------- layout ----------
@@ -426,6 +740,11 @@ class TabManager {
           crashed: t.crashed,
           offline: this.options.describeOffline(t.url),
           security: securityOf(t.url, t.error),
+          pinned: t.pinned,
+          audible: t.audible,
+          muted: t.muted,
+          zoom: t.zoom,
+          discarded: Boolean(t.discarded),
         };
       }),
     };
@@ -448,7 +767,7 @@ class TabManager {
     if (!this.dataKey || this.military) return;
     const kept = this.tabs.filter((t) => !t.private && t.url);
     const active = Math.max(0, kept.findIndex((t) => t.id === this.activeId));
-    store.writeData(this.dataKey, "tabs", { tabs: kept.map((t) => ({ url: t.url, title: t.title })), active });
+    store.writeData(this.dataKey, "tabs", { tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}) })), active });
   }
 
   // ---------- suggestion overlay (drawn above the page, which covers the window's html) ----------

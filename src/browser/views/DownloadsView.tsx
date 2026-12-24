@@ -4,6 +4,9 @@ import type { DownloadItem } from "../types.ts";
 interface DownloadsViewProps {
   downloads: DownloadItem[];
   onCancel: (id: string) => void;
+  onPause?: (id: string) => void;
+  onResume?: (id: string) => void;
+  onRetry?: (id: string) => void;
   onOpen: (id: string) => void;
   onShow: (id: string) => void;
   onClear: () => void;
@@ -31,7 +34,7 @@ const STATE: Record<DownloadItem["state"], string> = {
 };
 
 // fjord://downloads
-export default function DownloadsView({ downloads, onCancel, onOpen, onShow, onClear }: DownloadsViewProps) {
+export default function DownloadsView({ downloads, onCancel, onPause, onResume, onRetry, onOpen, onShow, onClear }: DownloadsViewProps) {
   return (
     <main className="flex flex-1 flex-col items-center gap-8 bg-white px-4 py-16 dark:bg-slate-900">
       <div className="flex flex-col items-center gap-2 text-center">
@@ -55,14 +58,29 @@ export default function DownloadsView({ downloads, onCancel, onOpen, onShow, onC
                   <div className="min-w-0">
                     <p className={`truncate text-lg ${d.state === "completed" ? "text-(--accent)" : "text-slate-700 dark:text-slate-200"}`}>{d.filename}</p>
                     <p className="truncate text-sm text-slate-400 dark:text-slate-500">
-                      {host(d.url)} &nbsp; {STATE[d.state]}
+                      {host(d.url)} &nbsp; {d.state === "progressing" && d.paused ? "paused" : STATE[d.state]}
                       {d.state === "progressing" ? ` ${size(d.received)}${d.total ? ` of ${size(d.total)}` : ""}` : d.state === "completed" ? ` ${size(d.received)}` : ""}
                     </p>
                   </div>
                   <span className="flex shrink-0 items-center gap-3 text-sm">
+                    {d.state === "progressing" && !d.paused && onPause && (
+                      <button type="button" onClick={() => onPause(d.id)} className="text-slate-400 hover:text-(--accent) hover:underline">
+                        pause
+                      </button>
+                    )}
+                    {d.state === "progressing" && d.paused && onResume && (
+                      <button type="button" onClick={() => onResume(d.id)} className="text-(--accent) hover:underline">
+                        resume
+                      </button>
+                    )}
                     {d.state === "progressing" && (
                       <button type="button" onClick={() => onCancel(d.id)} className="text-slate-400 hover:text-red-500 hover:underline">
                         cancel
+                      </button>
+                    )}
+                    {(d.state === "interrupted" || d.state === "cancelled") && onRetry && /^https?:/i.test(d.url) && (
+                      <button type="button" onClick={() => onRetry(d.id)} className="text-(--accent) hover:underline">
+                        try again
                       </button>
                     )}
                     {d.state === "completed" && (
@@ -70,7 +88,7 @@ export default function DownloadsView({ downloads, onCancel, onOpen, onShow, onC
                         open
                       </button>
                     )}
-                    {d.savePath && d.state !== "cancelled" && (
+                    {d.savePath && (d.state === "completed" || d.state === "progressing") && (
                       <button type="button" onClick={() => onShow(d.id)} className="text-slate-400 hover:text-(--accent) hover:underline">
                         show in folder
                       </button>
@@ -79,7 +97,7 @@ export default function DownloadsView({ downloads, onCancel, onOpen, onShow, onC
                 </div>
                 {d.state === "progressing" && (
                   <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-valuenow={progress ?? undefined}>
-                    <div className="h-full bg-(--accent) transition-[width] duration-300" style={{ width: progress === null ? "30%" : `${progress}%` }} />
+                    <div className={`h-full transition-[width] duration-300 ${d.paused ? "bg-slate-300 dark:bg-slate-600" : "bg-(--accent)"}`} style={{ width: progress === null ? "30%" : `${progress}%` }} />
                   </div>
                 )}
               </li>

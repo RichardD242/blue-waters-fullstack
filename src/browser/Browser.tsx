@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import TabBar from "./components/TabBar.tsx";
 import AddressBar from "./components/AddressBar.tsx";
+import FindBar from "./components/FindBar.tsx";
 import { addressFor } from "./utils/fjordUrl.ts";
 import { describeLoadError } from "./utils/pageErrors.ts";
 import { onOverlay, overlayAvailable, showOverlay, hideOverlay } from "./overlay.ts";
@@ -67,6 +68,9 @@ export default function Browser({ theme, mode }: BrowserProps) {
   const [siteMenu, setSiteMenu] = useState<{ rect: DOMRect; items: { item: OverlayMenuItem; run: () => void }[] } | null>(null);
   const [packs, setPacks] = useState<TripPack[]>([]);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findFocus, setFindFocus] = useState(0);
+  const [findStep, setFindStep] = useState({ n: 0, delta: 1 });
   const saveButton = useRef<HTMLButtonElement>(null);
   const pageArea = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -132,6 +136,37 @@ export default function Browser({ theme, mode }: BrowserProps) {
     setSaveState("idle");
     setSaveError("");
   }, [active?.id, active?.url]);
+
+  // ctrl+f, f3 and escape arrive from the main process (they work while the page has focus)
+  useEffect(
+    () =>
+      window.electron?.ui?.onFind?.((command) => {
+        if (command.open === true) {
+          setFindOpen(true);
+          setFindFocus((n) => n + 1);
+        } else if (command.open === false) setFindOpen(false);
+        else if (command.step) setFindStep((s) => ({ n: s.n + 1, delta: command.step! }));
+      }),
+    [],
+  );
+  useEffect(() => setFindOpen(false), [active?.id]);
+
+  // "save page offline" from the page's right-click menu
+  const activeIdRef = useRef(active?.id);
+  activeIdRef.current = active?.id;
+  useEffect(() => {
+    const ui = window.electron?.ui;
+    const offSaving = ui?.onSaving?.((info) => info.id === activeIdRef.current && setSaveState("saving"));
+    const offSaved = ui?.onSaved?.((info) => {
+      if (info.id !== activeIdRef.current) return;
+      setSaveState(info.ok ? "saved" : "failed");
+      setSaveError(info.error);
+    });
+    return () => {
+      offSaving?.();
+      offSaved?.();
+    };
+  }, []);
 
   function go(url: string) {
     api?.navigate(url);
@@ -334,6 +369,9 @@ export default function Browser({ theme, mode }: BrowserProps) {
         onSelect={(id) => api?.activate(id)}
         onClose={(id) => api?.close(id)}
         onNew={() => api?.create()}
+        onMove={(id, index) => api?.move?.(id, index)}
+        onMute={(id, muted) => api?.mute?.(id, muted)}
+        onMenu={(id) => api?.menu?.(id)}
       />
       <div className="flex items-center justify-center border-b border-slate-100 bg-white px-4 py-3 dark:border-slate-800 dark:bg-slate-900">
         <div className="flex w-full max-w-3xl items-center gap-3">
@@ -376,6 +414,8 @@ export default function Browser({ theme, mode }: BrowserProps) {
             value={addressFor(active)}
             security={active?.security}
             onSiteInfo={openSiteInfo}
+            zoom={active?.zoom ?? 1}
+            onResetZoom={() => api?.zoom?.(0)}
             themeClass={themeClass}
             dark={dark || theme.forceDark}
           />
@@ -455,6 +495,8 @@ export default function Browser({ theme, mode }: BrowserProps) {
           </button>
         </div>
       </div>
+
+      {findOpen && active && <FindBar tabId={active.id} focusKey={findFocus} step={findStep} onClose={() => setFindOpen(false)} />}
 
       {active?.offline && (
         <div className="flex items-center justify-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-1.5 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
