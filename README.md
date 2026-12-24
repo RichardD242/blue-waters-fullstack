@@ -76,45 +76,65 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 - save the page you're on (a chromium mhtml snapshot plus its readable text), save pdfs as real files, add pdfs, text and markdown files, html, images, gpx routes and mbtiles maps from your computer, and write notes
 - search inside everything, filter by type, sort, rename, tag, delete (with a confirm step), update a saved copy from the web when you're online
 - each item shows its type, source, size, date and whether the file is really there. a saved copy says so when you open it, with the original address
-- saved pages are snapshots: videos, live content and anything behind a login may not work offline. text inside pdfs isn't searchable yet (pdfs are found by their title and source)
+- saved pages are snapshots: videos, live content and anything behind a login may not work offline
+- the text inside pdfs is read on this computer (mozilla's pdf.js, in a background thread) and searched with excerpts; the pdf itself is never changed. scanned pdfs (pages that are pictures) and password-protected pdfs can't be read and say so in the library; they're still found by title. nothing is sent anywhere to read them
+- saving the same address again updates the copy in place: same item, tags and trip packs. a failed update keeps the previous copy
 
 **trip packs** (`fjord://packs`)
 
 - a pack collects the resources for one journey: maps and routes, documents, web pages, notes, images, plus a checklist and your notes
 - packs point to library items instead of copying them. removing something from a pack keeps the file; deleting a file from the library takes it out of every pack
-- readiness comes from the files actually on disk: "ready offline" or "2 of 3 available offline"
+- "ready offline" only when every file is really on this computer and every route in the pack has an offline map in the pack that covers all of it. otherwise the pack says why: a missing file, a route without a map, a map that covers only part of a route, a map that can't be shown
 - share a pack as one `.fjordpack` file (a versioned manifest with the resources inside, compressed). opening one checks the format, size limits and file types and never uses file names or paths from inside the file
 - an optional sample pack shows how it looks; its route is made up and labelled as a sample
 
 **routes and maps**
 
-- gpx routes show their distance, waypoints and line. if an mbtiles map in your library covers the area, the route is drawn on it; if not, you see the route alone and a note saying there's no map for this area
-- mbtiles maps (raster, png or jpg tiles) open with pan and zoom and show their attribution. tiles come only from your own file; fjord ranger never downloads map tiles (openstreetmap's tile servers don't allow bulk downloading). use maps you made yourself or whose license allows offline use
+- gpx routes (tracks, track segments and routes) show their distance, elevation gain, waypoints and line. gaps between track segments don't count as distance. if an mbtiles map in your library covers the area, the route is drawn on it, preferring a map that covers all of it; if not, you see the route alone and a note saying so
+- mbtiles maps (raster, png, jpg or webp tiles) open with pan and zoom and show their area, zoom levels, tile count and attribution. when a file lacks that information it's worked out from the tiles. vector (pbf) mbtiles are recognised but can't be shown yet. tiles come only from your own file; fjord ranger never downloads map tiles (openstreetmap's tile servers don't allow bulk downloading). use maps you made yourself or whose license allows offline use
 - routes and maps are for planning and reference, not for emergency navigation
 
 ## everyday browsing
 
-- every tab is a real chromium page that stays alive in the background: switching tabs never reloads
+- every tab is a real chromium page that stays alive in the background: switching tabs never reloads. tabs nobody looked at for 30 minutes give their memory back and reload when you open them again (never tabs playing sound, with something typed in, downloading, private tabs or fjord pages)
 - back, forward, reload (stop while loading), tab icons and titles, loading spinner, middle-click closes, tabs shrink before they scroll
+- drag tabs to reorder them; pin tabs (they stay in front and come back next time); right-click a tab to duplicate, pin, mute, close other tabs or close tabs to the right
+- a speaker on tabs that play sound; click it to mute
+- right-click menus on links, images, selected text, text fields and pages (open in new or private tab, copy, save image, search the web for the selection, save page offline, print)
+- find on page (ctrl/cmd + f) with the number of matches, enter / shift + enter or f3 to move between them
+- zoom with ctrl/cmd + plus, minus and 0 or ctrl + mouse wheel, remembered per site and environment. the address bar shows the zoom when it isn't 100 %; click it to reset
+- favorites under the search field on the home page, separate for each environment
 - links that open a new window open a new tab; mailto and tel links go to your system apps
 - a bookmark star for the current page; `fjord://bookmarks` with folders, rename, remove, import and export (the bookmarks.html format every browser uses)
 - `fjord://history` with past searches and pages you visited
-- downloads go to your downloads folder through chromium; `fjord://downloads` shows progress, cancel, open and show in folder
+- downloads go to your downloads folder (or a folder you choose in settings, or ask every time) through chromium; `fjord://downloads` shows progress, pause, resume, cancel, try again, open and show in folder
+- the lock or site warning in the address bar opens site information: the real address, whether the connection is secure, and the camera, microphone, location and notification permissions for that site
 - a clear error screen when a page can't load (the real address stays in the address bar) and a crash screen with reload
-- the menu at the right of the toolbar: environment, mode, bookmarks, history, downloads, offline library, trip packs, reopen closed tab, settings
+- the menu at the right of the toolbar: environment, mode, bookmarks, history, downloads, offline library, trip packs, reopen closed tab, settings, about
 
 ### keyboard
 
-ctrl/cmd + t new tab, + shift + t reopen closed tab, + w close, + l address bar, + r or f5 reload, alt + left / right back and forward, ctrl + tab / ctrl + shift + tab switch tabs, ctrl + 1 to 9 jump to a tab. they also work while a website has focus
+ctrl/cmd + t new tab, + shift + t reopen closed tab, + w close, + l address bar, + r or f5 reload, + f find, + plus / minus / 0 zoom, alt + left / right back and forward, ctrl + tab / ctrl + shift + tab switch tabs, ctrl + 1 to 9 jump to a tab. they also work while a website has focus
 
 ### settings
 
-appearance, search engine, passcode lock, profile (environment, name), clear all data, mode. the passcode locks the interface after 30 minutes and hides every page; it doesn't encrypt your files.
+appearance, search engine, passcode lock, profile (environment, name), import from chrome, downloads, backup, data (clear this environment's history, cookies and site data, or site permissions; or clear everything), about, mode. the passcode locks the interface after 30 minutes and hides every page; it doesn't encrypt your files.
+
+### moving from chrome
+
+after you choose your environment (and any time later in settings) fjord ranger offers to bring over chrome's bookmarks and history: pick the chrome profile, the environment, and bookmarks, history or both. folders, titles, addresses and dates are kept; nothing that's already there is duplicated or overwritten. chrome's files are only read (history from a temporary copy) and never changed. passwords, cookies, payment details and private browsing are never read. you can skip it. other browsers: export their bookmarks as a bookmarks.html file and import it on the bookmarks page.
+
+### backup
+
+settings, backup saves one `.fjordbackup` file (a plain tar archive) with the bookmarks, history, tabs, favorites, zoom and site permissions of every environment, the offline library, trip packs, the search engine and a few preferences. it never contains private tabs, military mode, cookies or site data, saved passwords or your passcode. restoring checks the whole file first, shows what's in it and asks before replacing anything; your current data is kept in `<userData>/before-restore`, your passcode stays, and fjord ranger starts again.
 
 ## privacy
 
 - no accounts, no telemetry
-- your data stays on this computer: `<userData>/app.json`, per-environment `tabs.json`, `history.json`, `visits.json` and `bookmarks.json`, `library/`, `packs.json` and the search index
+- websites must ask before they use your camera, microphone, location or notifications, with the real site named in the question; anything else a site asks for is refused. private tabs and military mode refuse all of them
+- private tabs share one in-memory session that's wiped when the last private tab closes or you leave the environment. nothing from them goes into history, suggestions, saved tabs, icons or the downloads list (files you downloaded on purpose stay where you saved them)
+- certificate errors are chromium's own: fjord ranger never hides or skips them
+- your data stays on this computer: `<userData>/app.json`, per-environment `tabs.json`, `history.json`, `visits.json`, `bookmarks.json`, `favorites.json`, `zoom.json` and `permissions.json`, `library/`, `packs.json` and the search index
 - online search talks to the search engine you picked, like in any browser
 - fjord ranger doesn't make you anonymous and doesn't promise that nothing can ever be traced
 
@@ -135,7 +155,7 @@ src/
 ├── main.tsx                  entry: the window ui, or the fjord:// page for this address
 ├── fjordranger/              welcome area, environments, modes, app state, themes
 ├── browser/                  browser chrome, shared components, views, hooks, utils
-├── pages/                    fjord:// pages (home, search, history, bookmarks, downloads, offline, packs, …)
+├── pages/                    fjord:// pages (home, search, history, bookmarks, downloads, offline, packs, about, …)
 ├── environments/             blue waters and white highlands themes
 ├── modes/                    private and offroad themes
 └── index.css                 colour palettes per environment and mode
@@ -149,12 +169,17 @@ electron/
 ├── packs.cjs                 trip packs and .fjordpack files
 ├── localindex.cjs            local full-text index (sqlite fts5)
 ├── search/                   providers.cjs (search engines) and hybrid.cjs (one dispatch, suggestions)
-├── downloads.cjs             chromium downloads
+├── downloads.cjs             chromium downloads (pause, resume, retry, folder)
+├── permissions.cjs           camera, microphone, location, notification requests per environment
+├── chrome-import.cjs         read-only chrome bookmarks and history import
+├── pdf-text.cjs              pdf text for the search index (pdf.js in a worker thread)
+├── backup.cjs                .fjordbackup files (tar) and restore
 ├── bookmarks-io.cjs          bookmarks.html import and export
 ├── settings.cjs              search engine setting
 └── preload-ui.cjs, preload-fjord.cjs
 
 public/                       logos, banners, environment photos, mode banners
+                              fjordranger/about-hike.webp: the photo on fjord://about (git-ignored)
 ```
 
 ## dev
@@ -172,7 +197,17 @@ that's all: no `.env`, no keys, no servers. this starts the vite dev server and 
 npm run electron:build
 ```
 
-type-checks, builds, and packages with `electron-builder` into `release/`: an nsis installer on windows, a `.dmg` on macos, an appimage on linux. the installed app uses the bundled files and needs nothing else. the installers aren't code-signed yet, so windows and macos will warn the first time you open them.
+type-checks, builds, and packages with `electron-builder` into `release/`: an nsis installer on windows, a `.dmg` on macos, an appimage on linux. build each on its own system (or in ci). the installed app uses the bundled files and needs nothing else.
+
+### signing and updates (not done yet)
+
+the installers are **not code-signed** and fjord ranger has **no automatic updates**; it never contacts an update server. windows smartscreen and macos gatekeeper will warn the first time it opens. what's prepared and what's still needed:
+
+- **windows**: a code signing certificate (ov or ev, or a cloud signing service such as azure trusted signing). with a certificate file, set `CSC_LINK` (path or base64 of the .pfx) and `CSC_KEY_PASSWORD` before `npm run electron:build`; electron-builder signs the app and the installer
+- **macos**: an apple developer id application certificate in the keychain (or `CSC_LINK` / `CSC_KEY_PASSWORD`) for signing, and notarization with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` plus `"notarize": true` under `build.mac`. the hardened runtime and entitlements (`build/entitlements.mac.plist`) are already configured
+- **linux**: appimages are usually unsigned; publish a checksum next to the file
+- **updates**: add `electron-updater`, a `publish` target (for example github releases) instead of `"publish": null`, and an update check in the main process. on macos updates only work with signed builds, so signing comes first
+- keep certificates and passwords out of the repository (environment variables or ci secrets only)
 
 ## tech stack
 
