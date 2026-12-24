@@ -122,17 +122,19 @@ appearance, search engine, passcode lock, profile (environment, name), import fr
 
 ### moving from chrome
 
-after you choose your environment (and any time later in settings) fjord ranger offers to bring over chrome's bookmarks and history: pick the chrome profile, the environment, and bookmarks, history or both. folders, titles, addresses and dates are kept; nothing that's already there is duplicated or overwritten. chrome's files are only read (history from a temporary copy) and never changed. passwords, cookies, payment details and private browsing are never read. you can skip it. other browsers: export their bookmarks as a bookmarks.html file and import it on the bookmarks page.
+after you choose your environment (and any time later in settings) fjord ranger offers to bring over chrome's bookmarks and history: pick the chrome profile, the environment, and bookmarks, history or both. folders, titles, addresses and dates are kept; nothing that's already there is duplicated or overwritten. history brings the 5,000 most recent pages, read from a consistent copy that includes chrome's most recent changes (if chrome is busy writing, close it and try again). chrome's files are only read and never changed. the result says exactly how many new bookmarks and pages were added. passwords, cookies, payment details and private browsing are never read. you can skip it. other browsers: export their bookmarks as a bookmarks.html file and import it on the bookmarks page.
 
 ### backup
 
-settings, backup saves one `.fjordbackup` file (a plain tar archive) with the bookmarks, history, tabs, favorites, zoom and site permissions of every environment, the offline library, trip packs, the search engine and a few preferences. it never contains private tabs, military mode, cookies or site data, saved passwords or your passcode. restoring checks the whole file first, shows what's in it and asks before replacing anything; your current data is kept in `<userData>/before-restore`, your passcode stays, and fjord ranger starts again.
+settings, backup saves one `.fjordbackup` file (a plain tar archive) with the bookmarks, history, tabs, favorites, zoom and site permissions of every environment, the offline library, trip packs, the search engine and a few preferences. it never contains private tabs, military mode, cookies or site data, saved passwords or your passcode. restoring checks the whole file and every resource in it first, shows what's in it and asks before replacing anything; your current data is kept in `<userData>/before-restore` (the previous copy is only replaced after a restore succeeded), your passcode stays, and fjord ranger starts again. if a restore fails halfway, exactly the steps that happened are undone.
 
 ## privacy
 
 - no accounts, no telemetry
 - websites must ask before they use your camera, microphone, location or notifications, with the real site named in the question; anything else a site asks for is refused. private tabs and military mode refuse all of them
-- private tabs share one in-memory session that's wiped when the last private tab closes or you leave the environment. nothing from them goes into history, suggestions, saved tabs, icons or the downloads list (files you downloaded on purpose stay where you saved them)
+- private tabs share one in-memory session that's wiped when the last private tab closes, when you leave the environment and when fjord ranger quits. the next private tab always starts a brand-new session. nothing from them goes into history, normal suggestions, saved tabs, icons, zoom or the normal downloads list (files you downloaded on purpose stay where you saved them)
+- saved pages, documents and pdfs open in a separate viewer with no network access and scripts turned off, so a saved copy can't contact anything or run code. links in it open the real website in a normal page
+- the lock in the address bar reflects the actual connection: an https page that loads parts of itself without encryption shows "not fully secure"
 - certificate errors are chromium's own: fjord ranger never hides or skips them
 - your data stays on this computer: `<userData>/app.json`, per-environment `tabs.json`, `history.json`, `visits.json`, `bookmarks.json`, `favorites.json`, `zoom.json` and `permissions.json`, `library/`, `packs.json` and the search index
 - online search talks to the search engine you picked, like in any browser
