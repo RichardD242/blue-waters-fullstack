@@ -96,6 +96,9 @@ export interface RouteData {
   waypoints: string[];
   points: number;
   km: number;
+  /** metres climbed, null when the file has no elevations */
+  ascent?: number | null;
+  segments?: number;
   bounds: [number, number, number, number] | null;
   line: [number, number][];
 }
@@ -112,10 +115,15 @@ export interface TripPack {
   updatedAt: string;
   resources: LibraryItem[];
   size: number;
-  /** based on the files really on this computer */
+  /** based on the files really on this computer and on maps that cover the routes */
   readiness: "empty" | "ready" | "partial";
   available: number;
   total: number;
+  /** listed in the pack, but the file isn't on this computer */
+  missing?: number;
+  routes?: { id: string; title: string; coverage: "full" | "partial" | "none"; map: { id: string; title: string } | null }[];
+  /** why the pack isn't ready, in plain words */
+  issues?: string[];
 }
 
 export interface DownloadItem {

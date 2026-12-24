@@ -4,9 +4,10 @@ import MapView from "../browser/components/MapView.tsx";
 import type { LibraryItem, RouteData } from "../browser/types.ts";
 import { go, useTitle } from "./usePage.ts";
 
-type MapInfo = { bounds?: [number, number, number, number] | null; minzoom?: number; maxzoom?: number; attribution?: string; error?: string };
+type MapInfo = { bounds?: [number, number, number, number] | null; minzoom?: number; maxzoom?: number; attribution?: string; error?: string; tiles?: number };
 
 const overlaps = (a: number[], b: number[]) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+const contains = (a: number[], b: number[]) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
 
 // fjord://offline/<id>: notes, gpx routes and mbtiles maps (things chromium can't show by itself)
 export default function OfflineItemPage({ id }: { id: string }) {
@@ -24,13 +25,14 @@ export default function OfflineItemPage({ id }: { id: string }) {
       setItem(found);
       if (found?.kind === "route") library.route(id).then(setRoute);
     });
-    library?.list().then((all) => setMaps(all.filter((i) => i.kind === "map" && i.available && (i.meta as MapInfo)?.bounds)));
+    library?.list().then((all) => setMaps(all.filter((i) => i.kind === "map" && i.available && (i.meta as MapInfo)?.bounds && !(i.meta as MapInfo).error)));
   }, [id, library]);
 
   // a route uses the first saved map that covers it
   useEffect(() => {
     if (!route?.bounds || mapId) return;
-    const fit = maps.find((m) => overlaps((m.meta as MapInfo).bounds!, route.bounds!));
+    // the map that covers the whole route first, otherwise one that covers part of it
+    const fit = maps.find((m) => contains((m.meta as MapInfo).bounds!, route.bounds!)) ?? maps.find((m) => overlaps((m.meta as MapInfo).bounds!, route.bounds!));
     if (fit) setMapId(fit.id);
   }, [route, maps, mapId]);
 
@@ -96,6 +98,7 @@ export default function OfflineItemPage({ id }: { id: string }) {
             <>
               <p className="flex flex-wrap gap-x-4 text-sm text-slate-500 dark:text-slate-400">
                 <span>{route.km} km</span>
+                {route.ascent ? <span>{route.ascent.toLocaleString()} m climb</span> : null}
                 <span>{route.points} points</span>
                 {route.waypoints.length > 0 && <span>{route.waypoints.length === 1 ? "1 waypoint" : `${route.waypoints.length} waypoints`}</span>}
               </p>
@@ -134,6 +137,11 @@ export default function OfflineItemPage({ id }: { id: string }) {
                   there's no map for this area on this computer, so only the route line is shown. add an mbtiles map file to the library to see it on a map.
                 </p>
               )}
+              {map && route.bounds && !contains((mapInfo?.bounds ?? [0, 0, 0, 0]) as number[], route.bounds) && (
+                <p className="text-sm text-amber-600 dark:text-amber-400">
+                  {overlaps((mapInfo?.bounds ?? [0, 0, 0, 0]) as number[], route.bounds) ? "this map covers only part of the route" : "this map doesn't cover the route"}
+                </p>
+              )}
               {route.waypoints.length > 0 && <p className="text-sm text-slate-500 dark:text-slate-400">waypoints: {route.waypoints.join(", ")}</p>}
               <p className="text-xs text-slate-400 dark:text-slate-500">for planning and reference only, not for navigation in an emergency.</p>
             </>
@@ -146,11 +154,20 @@ export default function OfflineItemPage({ id }: { id: string }) {
       {item.kind === "map" && (
         <div className="flex w-full max-w-3xl flex-col gap-4">
           <h1 className="font-serif text-4xl text-slate-900 dark:text-slate-100">{item.title}</h1>
-          {mapInfo?.bounds ? (
+          {mapInfo?.bounds && !mapInfo.error ? (
             <>
-              <p className="text-sm text-slate-500 dark:text-slate-400">
-                zoom {mapInfo.minzoom} to {mapInfo.maxzoom}
+              <p className="flex flex-wrap gap-x-4 text-sm text-slate-500 dark:text-slate-400">
+                <span>
+                  zoom {mapInfo.minzoom} to {mapInfo.maxzoom}
+                </span>
+                <span>
+                  area {mapInfo.bounds[1].toFixed(3)}, {mapInfo.bounds[0].toFixed(3)} to {mapInfo.bounds[3].toFixed(3)}, {mapInfo.bounds[2].toFixed(3)}
+                </span>
+                {mapInfo.tiles ? <span>{mapInfo.tiles.toLocaleString()} tiles</span> : null}
               </p>
+              {!mapInfo.attribution && (
+                <p className="text-sm text-slate-400 dark:text-slate-500">this map file names no source. check where it came from and credit it when you share it.</p>
+              )}
               <MapView mapId={item.id} minZoom={mapInfo.minzoom ?? 0} maxZoom={mapInfo.maxzoom ?? 16} bounds={mapInfo.bounds} attribution={mapInfo.attribution} />
             </>
           ) : (

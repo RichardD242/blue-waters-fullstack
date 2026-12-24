@@ -43,18 +43,51 @@ function save() {
 const now = () => new Date().toISOString();
 const find = (id) => load().find((p) => p.id === id) ?? null;
 
-/** pack with its resources and an honest readiness: only files really on disk count */
+const contains = (a, b) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
+const overlaps = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
+const validBounds = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite);
+
+/** does a map in this pack cover each route? "full" | "partial" | "none" */
+function routeCoverage(items) {
+  const maps = items.filter((i) => i.kind === "map" && i.available && !i.meta?.error && validBounds(i.meta?.bounds));
+  return items
+    .filter((i) => i.kind === "route" && validBounds(i.meta?.bounds))
+    .map((route) => {
+      const full = maps.find((m) => contains(m.meta.bounds, route.meta.bounds));
+      const part = full ? null : maps.find((m) => overlaps(m.meta.bounds, route.meta.bounds));
+      const map = full ?? part;
+      return { id: route.id, title: route.title, coverage: full ? "full" : part ? "partial" : "none", map: map ? { id: map.id, title: map.title } : null };
+    });
+}
+
+/**
+ * pack with its resources and an honest readiness. "ready" only when every file is really on this
+ * computer and every route has an offline map in the pack that covers all of it.
+ */
 function withDetails(pack) {
   const items = pack.items.map((id) => library.get(id)).filter(Boolean);
   const available = items.filter((i) => i.available).length;
   const missing = pack.items.length - items.length; // deleted from the library
+  const absent = items.length - available + missing; // listed, but the file isn't here
+  const routes = routeCoverage(items);
+  const issues = [];
+  if (absent > 0) issues.push(absent === 1 ? "1 file is missing" : `${absent} files are missing`);
+  for (const r of routes) {
+    if (r.coverage === "none") issues.push(`${r.title} has no offline map in this pack`);
+    else if (r.coverage === "partial") issues.push(`${r.map.title} covers only part of ${r.title}`);
+  }
+  for (const m of items.filter((i) => i.kind === "map" && i.available && i.meta?.error)) issues.push(`${m.title} can't be shown: ${m.meta.error}`);
+  const total = items.length + missing;
   return {
     ...pack,
     resources: items,
-    size: items.reduce((sum, i) => sum + (i.size || 0), 0),
-    readiness: items.length === 0 ? "empty" : available === items.length && missing === 0 ? "ready" : "partial",
+    size: items.reduce((sum, i) => sum + (i.available ? i.size || 0 : 0), 0),
+    readiness: total === 0 ? "empty" : issues.length === 0 ? "ready" : "partial",
     available,
-    total: items.length + missing,
+    total,
+    missing: absent,
+    routes,
+    issues,
   };
 }
 

@@ -33,6 +33,7 @@
     "@fontsource/pt-serif": "^5.3.1",
     "axios": "^1.18.1",
     "lucide-react": "^1.23.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },
@@ -46,6 +47,10 @@
     "files": [
       "dist/**/*",
       "electron/**/*"
+    ],
+    "asarUnpack": [
+      "electron/pdf-text.cjs",
+      "node_modules/pdfjs-dist/**/*"
     ],
     "extraMetadata": {
       "main": "electron/main.cjs"

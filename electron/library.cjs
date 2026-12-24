@@ -10,10 +10,11 @@ const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL, fileURLToPath } = require("node:url");
+const pdfText = require("./pdf-text.cjs");
 
 const VERSION = 1;
 const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
-const MAX_TEXT = 200_000;
+const MAX_TEXT = 1_000_000;
 
 const KIND_BY_EXT = {
   mhtml: "page",
@@ -55,6 +56,7 @@ function load() {
   }
   migrateLegacy();
   migrateSidecars();
+  setImmediate(backfillPdfs);
   return items;
 }
 
@@ -195,24 +197,80 @@ function extractMhtmlText(raw) {
 }
 
 /** gpx: name, description, waypoint names, number of points, length and bounds */
-function readGpx(text) {
-  const tag = (name) => text.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i"))?.[1]?.trim() ?? "";
-  const points = [...text.matchAll(/<(?:trkpt|rtept)\b[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"/gi)].map((m) => [Number(m[1]), Number(m[2])]);
-  const pointsLonFirst = [...text.matchAll(/<(?:trkpt|rtept)\b[^>]*lon="([-\d.]+)"[^>]*lat="([-\d.]+)"/gi)].map((m) => [Number(m[2]), Number(m[1])]);
-  const all = points.length ? points : pointsLonFirst;
-  const waypoints = [...text.matchAll(/<wpt\b[\s\S]*?<name>([\s\S]*?)<\/name>/gi)].map((m) => m[1].trim());
+const MAX_LINE_POINTS = 4000;
+const cdata = (s) => String(s ?? "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").trim();
+const attr = (tag, name) => {
+  const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`, "i"));
+  return m ? Number(m[1] ?? m[2]) : NaN;
+};
+
+/**
+ * gpx 1.0 / 1.1: tracks (every segment on its own, so gaps don't count as distance), routes and
+ * waypoints. attributes in any order and quoting; elevation gain when the file has elevations.
+ */
+function readGpx(text, { withLine = false } = {}) {
+  const src = String(text ?? "");
+  // the gpx's own name: metadata first, then the first track or route
+  const nameOf = (block) => htmlToText(cdata(block.match(/<name\b[^>]*>([\s\S]*?)<\/name>/i)?.[1]));
+  const head = src.match(/<metadata\b[\s\S]*?<\/metadata>/i)?.[0] ?? "";
+  const firstTrack = src.match(/<(trk|rte)\b[\s\S]*?<\/\1>/i)?.[0] ?? "";
+  const name = nameOf(head) || nameOf(firstTrack.replace(/<(trkseg|rtept)\b[\s\S]*/i, ""));
+  const description = htmlToText(cdata((head || firstTrack).match(/<desc\b[^>]*>([\s\S]*?)<\/desc>/i)?.[1]));
+
+  // segments: each <trkseg>, and each <rte>
+  const blocks = [...src.matchAll(/<trkseg\b[\s\S]*?<\/trkseg>/gi), ...src.matchAll(/<rte\b[\s\S]*?<\/rte>/gi)].map((m) => m[0]);
+  const segments = blocks
+    .map((block) =>
+      [...block.matchAll(/<(?:trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:trkpt|rtept)>)/gi)]
+        .map((m) => {
+          const ele = Number(m[2]?.match(/<ele\b[^>]*>([^<]*)<\/ele>/i)?.[1]);
+          return { lat: attr(m[1], "lat"), lon: attr(m[1], "lon"), ele: Number.isFinite(ele) ? ele : null };
+        })
+        .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lon) && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180),
+    )
+    .filter((s) => s.length > 0);
+
   let km = 0;
-  for (let i = 1; i < all.length; i++) km += haversine(all[i - 1], all[i]);
-  const lats = all.map((p) => p[0]);
-  const lons = all.map((p) => p[1]);
-  return {
-    name: htmlToText(tag("name")),
-    description: htmlToText(tag("desc")),
+  let ascent = 0;
+  let hasEle = false;
+  let count = 0;
+  let minLat = Infinity, minLon = Infinity, maxLat = -Infinity, maxLon = -Infinity;
+  for (const seg of segments) {
+    let lastEle = null;
+    for (let i = 0; i < seg.length; i++) {
+      const p = seg[i];
+      count++;
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+      if (i > 0) km += haversine([seg[i - 1].lat, seg[i - 1].lon], [p.lat, p.lon]);
+      if (p.ele !== null) {
+        hasEle = true;
+        // ignore gps noise below 2 m
+        if (lastEle !== null && p.ele - lastEle > 2) ascent += p.ele - lastEle;
+        if (lastEle === null || Math.abs(p.ele - lastEle) > 2) lastEle = p.ele;
+      }
+    }
+  }
+  const waypoints = [...src.matchAll(/<wpt\b[\s\S]*?<\/wpt>/gi)].map((m) => nameOf(m[0])).filter(Boolean);
+
+  const info = {
+    name,
+    description,
     waypoints,
-    points: all.length,
+    points: count,
+    segments: segments.length,
     km: Math.round(km * 10) / 10,
-    bounds: all.length ? [Math.min(...lons), Math.min(...lats), Math.max(...lons), Math.max(...lats)] : null,
+    ascent: hasEle ? Math.round(ascent) : null,
+    bounds: count ? [minLon, minLat, maxLon, maxLat] : null,
   };
+  if (withLine) {
+    const all = segments.flat();
+    const step = Math.max(1, Math.ceil(all.length / MAX_LINE_POINTS));
+    info.line = all.filter((_p, i) => i % step === 0 || i === all.length - 1).map((p) => [p.lat, p.lon]);
+  }
+  return info;
 }
 
 function haversine([lat1, lon1], [lat2, lon2]) {
@@ -226,15 +284,52 @@ function readMbtiles(file) {
   const { DatabaseSync } = require("node:sqlite");
   const db = new DatabaseSync(file, { readOnly: true });
   try {
-    const meta = Object.fromEntries(db.prepare("SELECT name, value FROM metadata").all().map((r) => [r.name, r.value]));
+    let meta = {};
+    try {
+      meta = Object.fromEntries(db.prepare("SELECT name, value FROM metadata").all().map((r) => [String(r.name), String(r.value ?? "")]));
+    } catch {
+      // some tools write no metadata table: everything below is worked out from the tiles
+    }
+    const zooms = db.prepare("SELECT MIN(zoom_level) AS lo, MAX(zoom_level) AS hi, COUNT(*) AS n FROM tiles").get();
+    if (!zooms || !zooms.n) return { error: "this map file has no tiles" };
+    let minzoom = Number.parseInt(meta.minzoom, 10);
+    let maxzoom = Number.parseInt(meta.maxzoom, 10);
+    if (!Number.isFinite(minzoom)) minzoom = Number(zooms.lo);
+    if (!Number.isFinite(maxzoom)) maxzoom = Number(zooms.hi);
+
+    // the area: from the metadata when it makes sense, otherwise from the tiles at the most detailed zoom
+    let bounds = String(meta.bounds ?? "").split(",").map(Number);
+    const sane = bounds.length === 4 && bounds.every(Number.isFinite) && bounds[0] < bounds[2] && bounds[1] < bounds[3] && bounds[0] >= -180 && bounds[2] <= 180 && bounds[1] >= -86 && bounds[3] <= 86;
+    if (!sane) {
+      const z = Number(zooms.hi);
+      const r = db.prepare("SELECT MIN(tile_column) AS x0, MAX(tile_column) AS x1, MIN(tile_row) AS y0, MAX(tile_row) AS y1 FROM tiles WHERE zoom_level = ?").get(z);
+      const n = 2 ** z;
+      const lon = (x) => (x / n) * 360 - 180;
+      const lat = (tmsRow) => {
+        const y = n - tmsRow; // tms rows count from the south
+        return (Math.atan(Math.sinh(Math.PI * (1 - (2 * y) / n))) * 180) / Math.PI;
+      };
+      bounds = [lon(r.x0), lat(r.y0), lon(r.x1 + 1), lat(r.y1 + 1)].map((v) => Math.round(v * 1e5) / 1e5);
+    }
+
+    // only picture tiles can be drawn; vector tiles (pbf) need a style this browser doesn't have
+    let format = String(meta.format ?? "").toLowerCase();
+    if (!format) {
+      const tile = db.prepare("SELECT tile_data FROM tiles LIMIT 1").get()?.tile_data;
+      const head = tile ? Buffer.from(tile).subarray(0, 4) : Buffer.alloc(0);
+      format = head[0] === 0x89 ? "png" : head[0] === 0xff ? "jpg" : head.toString("latin1").startsWith("RIFF") ? "webp" : head[0] === 0x1f ? "pbf" : "";
+    }
+    const vector = format === "pbf" || format === "mvt";
     return {
       name: meta.name ?? "",
       description: meta.description ?? "",
       attribution: meta.attribution ?? "",
-      format: meta.format ?? "",
-      bounds: meta.bounds ? meta.bounds.split(",").map(Number) : null,
-      minzoom: Number(meta.minzoom ?? 0),
-      maxzoom: Number(meta.maxzoom ?? 0),
+      format,
+      bounds,
+      minzoom,
+      maxzoom,
+      tiles: Number(zooms.n),
+      ...(vector ? { error: "this is a vector map (pbf). fjord ranger can only show picture maps (png, jpg or webp) for now" } : {}),
     };
   } finally {
     db.close();
@@ -410,14 +505,58 @@ async function importFiles(paths) {
 }
 
 /** read what we can from a file: text for search, metadata for routes and maps */
+// ---------- pdf text, read in the background one file at a time ----------
+
+const pdfQueue = [];
+let pdfBusy = false;
+
+/** meta.text: "indexing" | "indexed" | "scanned" | "protected" | "unreadable" */
+function queuePdf(item) {
+  item.meta = { ...(item.meta ?? {}), text: "indexing" };
+  if (!pdfQueue.includes(item.id)) pdfQueue.push(item.id);
+  runPdfQueue();
+}
+
+async function runPdfQueue() {
+  if (pdfBusy) return;
+  pdfBusy = true;
+  try {
+    while (pdfQueue.length > 0) {
+      // the item is queued while it's being added to the library: let that finish first
+      await new Promise((resolve) => setImmediate(resolve));
+      const id = pdfQueue.shift();
+      const item = items?.find((i) => i.id === id);
+      const file = item && filePath(item);
+      if (!file || !fs.existsSync(file)) continue;
+      const result = await pdfText.extract(file);
+      // removed or replaced while it was being read
+      if (!items?.includes(item)) continue;
+      item.meta = { ...(item.meta ?? {}), text: result.status, ...(result.pages ? { pages: result.pages } : {}) };
+      writeText(item, result.status === "indexed" ? `${item.title}\n${result.text}` : "");
+      changed(item);
+    }
+  } finally {
+    pdfBusy = false;
+  }
+}
+
+/** pdfs saved before text extraction existed are read once */
+function backfillPdfs() {
+  for (const item of items) {
+    if (item.kind === "pdf" && (!item.meta?.text || item.meta.text === "indexing") && isAvailable(item)) queuePdf(item);
+  }
+}
+
 async function describe(item) {
   const file = filePath(item);
-  if (item.kind === "document") {
+  if (item.kind === "pdf") {
+    queuePdf(item);
+  } else if (item.kind === "document") {
     const raw = await fsp.readFile(file, "utf8");
     writeText(item, item.fileType === "html" || item.fileType === "htm" ? htmlToText(raw) : raw);
   } else if (item.kind === "route") {
     const info = readGpx(await fsp.readFile(file, "utf8"));
-    item.meta = info;
+    item.meta = info.points === 0 && info.waypoints.length === 0 ? { ...info, error: "this file has no track, route or waypoints" } : info;
     if (info.name) item.title = info.name;
     writeText(item, [info.name, info.description, ...info.waypoints].join(" "));
   } else if (item.kind === "map") {

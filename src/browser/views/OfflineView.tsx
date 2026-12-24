@@ -6,6 +6,26 @@ interface OfflineViewProps {
   onOpen: (item: LibraryItem) => void;
 }
 
+/** what the search can do with a pdf's text (read on this computer, the file itself is never changed) */
+function pdfStatus(item: LibraryItem): { label: string; detail: string } | null {
+  const meta = (item.meta ?? {}) as { text?: string; pages?: number };
+  const pages = meta.pages ? (meta.pages === 1 ? "1 page" : `${meta.pages} pages`) : "";
+  switch (meta.text) {
+    case "indexing":
+      return { label: "reading the text", detail: "the text is being read so you can search it" };
+    case "indexed":
+      return { label: pages ? `${pages}, searchable` : "searchable", detail: "the text of this pdf can be searched on this computer" };
+    case "scanned":
+      return { label: "scanned, text not searchable", detail: "the pages are pictures; only the title can be searched. fjord ranger doesn't send files anywhere to read them" };
+    case "protected":
+      return { label: "protected, text not searchable", detail: "this pdf needs a password, so its text can't be read; only the title can be searched" };
+    case "unreadable":
+      return { label: "text couldn't be read", detail: "the file opens, but its text couldn't be read; only the title can be searched" };
+    default:
+      return null;
+  }
+}
+
 const KIND_LABEL: Record<LibraryKind, string> = {
   page: "saved page",
   pdf: "pdf",
@@ -239,6 +259,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                       <span>{new Date(item.savedAt).toLocaleDateString()}</span>
                       {item.tags.length > 0 && <span>{item.tags.join(", ")}</span>}
                       {!item.available && <span className="text-red-500">file missing</span>}
+                      {item.kind === "pdf" && item.available && pdfStatus(item) && <span title={pdfStatus(item)!.detail}>{pdfStatus(item)!.label}</span>}
                     </p>
                     {textMatches?.get(item.id) && (
                       <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{textMatches.get(item.id)!.replace(/[\u0002\u0003]/g, "")}</p>

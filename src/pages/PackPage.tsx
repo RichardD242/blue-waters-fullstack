@@ -131,6 +131,13 @@ export default function PackPage({ id }: { id: string }) {
             <span>{formatSize(pack.size)}</span>
             {pack.sample && <span>sample pack</span>}
           </p>
+          {pack.issues && pack.issues.length > 0 && (
+            <ul className="space-y-0.5 text-sm text-amber-700 dark:text-amber-400">
+              {pack.issues.map((issue) => (
+                <li key={issue}>{issue}</li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">

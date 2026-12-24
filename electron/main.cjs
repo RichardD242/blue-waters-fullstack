@@ -537,11 +537,7 @@ handle("library:import", ["fjord"], async () => {
 handle("library:route", ["fjord"], (_event, _kind, id) => {
   const file = library.filePath(String(id));
   if (!file || !fs.existsSync(file)) return null;
-  const text = fs.readFileSync(file, "utf8");
-  const info = library.readGpx(text);
-  const points = [...text.matchAll(/<(?:trkpt|rtept)\b[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"/gi)].map((m) => [Number(m[1]), Number(m[2])]);
-  const step = Math.max(1, Math.ceil(points.length / 4000));
-  return { ...info, line: points.filter((_p, i) => i % step === 0) };
+  return library.readGpx(fs.readFileSync(file, "utf8"), { withLine: true });
 });
 
 // ---------- trip packs ----------
