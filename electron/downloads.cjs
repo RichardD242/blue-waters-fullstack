@@ -1,8 +1,24 @@
 // Downloads through Chromium's own download mechanism (progress, cancel, finished files).
 // Every session a tab can use is attached, so downloads work in every environment and mode.
 
-const { shell } = require("electron");
+const { app, shell } = require("electron");
+const path = require("node:path");
+const fs = require("node:fs");
 const { randomUUID } = require("node:crypto");
+
+/** like chrome: straight into the downloads folder, "name (1).ext" when the name is taken */
+function freePath(filename) {
+  const folder = app.getPath("downloads");
+  fs.mkdirSync(folder, { recursive: true });
+  const safe = path.basename(filename || "download").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_") || "download";
+  const ext = path.extname(safe);
+  const stem = safe.slice(0, safe.length - ext.length);
+  let candidate = path.join(folder, safe);
+  for (let n = 1; fs.existsSync(candidate) || fs.existsSync(`${candidate}.crdownload`); n++) {
+    candidate = path.join(folder, `${stem} (${n})${ext}`);
+  }
+  return candidate;
+}
 
 const MAX_KEPT = 50;
 const list = []; // newest first: { id, filename, url, state, received, total, savePath, startedAt }
@@ -18,6 +34,7 @@ function attach(ses) {
   if (attached.has(ses)) return;
   attached.add(ses);
   ses.on("will-download", (_event, item) => {
+    item.setSavePath(freePath(item.getFilename()));
     const entry = {
       id: randomUUID(),
       filename: item.getFilename(),
@@ -25,7 +42,7 @@ function attach(ses) {
       state: "progressing", // progressing | completed | cancelled | interrupted
       received: 0,
       total: item.getTotalBytes(),
-      savePath: "",
+      savePath: item.getSavePath(),
       startedAt: Date.now(),
     };
     list.unshift(entry);

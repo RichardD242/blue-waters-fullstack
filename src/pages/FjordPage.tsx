@@ -4,6 +4,8 @@ import SearchPage from "./SearchPage.tsx";
 import HistoryPage from "./HistoryPage.tsx";
 import OfflinePage from "./OfflinePage.tsx";
 import SuggestionsPage from "./SuggestionsPage.tsx";
+import BookmarksPage from "./BookmarksPage.tsx";
+import DownloadsPage from "./DownloadsPage.tsx";
 import { usePageTheme } from "./usePage.ts";
 
 // fjord://<page>: the same components as before, now as real pages in a tab
@@ -22,6 +24,10 @@ function pageFor(page: string) {
       return <OfflinePage />;
     case "settings":
       return <HomePage settings />;
+    case "bookmarks":
+      return <BookmarksPage />;
+    case "downloads":
+      return <DownloadsPage />;
     default:
       return <HomePage />;
   }

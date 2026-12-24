@@ -197,6 +197,10 @@ class TabManager {
       if (!isMainFrame || code === -3) return; // -3 = aborted (stopped, or replaced by another navigation)
       tab.error = { code, description, url };
       tab.url = url || tab.url;
+      try {
+        tab.title = new URL(tab.url).hostname;
+      } catch {}
+      tab.favicon = null;
       tab.loading = false;
       this.layout();
       changed();

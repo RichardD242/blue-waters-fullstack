@@ -29,11 +29,11 @@ export default function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Tab
         const active = tab.id === activeId;
         const className = tab.private
           ? active
-            ? "flex max-w-48 shrink-0 items-center gap-2 rounded-t-xl border border-b-0 border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-            : "flex max-w-48 shrink-0 items-center gap-2 rounded-t-xl bg-slate-800 px-3 py-2 text-sm text-slate-300 hover:bg-slate-900"
+            ? "flex w-48 min-w-28 shrink items-center gap-2 rounded-t-xl border border-b-0 border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            : "flex w-48 min-w-28 shrink items-center gap-2 rounded-t-xl bg-slate-800 px-3 py-2 text-sm text-slate-300 hover:bg-slate-900"
           : active
-          ? "flex max-w-48 shrink-0 items-center gap-2 rounded-t-xl border border-b-0 border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
-          : "flex max-w-48 shrink-0 items-center gap-2 rounded-t-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800/60";
+          ? "flex w-48 min-w-28 shrink items-center gap-2 rounded-t-xl border border-b-0 border-slate-200 bg-white px-3 py-2 text-sm text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+          : "flex w-48 min-w-28 shrink items-center gap-2 rounded-t-xl px-3 py-2 text-sm text-slate-400 hover:bg-slate-100 dark:text-slate-500 dark:hover:bg-slate-800/60";
         const closeClassName = tab.private
           ? "ml-1 shrink-0 rounded-full p-0.5 text-slate-500 hover:bg-slate-700 hover:text-white"
           : "ml-1 shrink-0 rounded-full p-0.5 text-slate-300 hover:bg-slate-200 hover:text-slate-600 dark:text-slate-600 dark:hover:bg-slate-700";

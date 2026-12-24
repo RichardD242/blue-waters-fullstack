@@ -30,7 +30,18 @@ export interface TabsSnapshot {
   tabs: TabState[];
 }
 
+export interface OverlayMenuItem {
+  label: string;
+  /** small heading shown above this item */
+  section?: string;
+  checked?: boolean;
+  disabled?: boolean;
+}
+
 export interface SuggestionOverlayData {
+  /** "suggestions" (address bar) or "menu" (browser menu) */
+  kind?: "suggestions" | "menu";
+  menu?: OverlayMenuItem[];
   items: Suggestion[];
   highlighted: number;
   themeClass: string;

@@ -7,7 +7,8 @@ export interface ModeInfo {
 
 export const MODES: Record<Mode, ModeInfo> = {
   normal: { label: "Standard", description: "Regular browser" },
-  military: { label: "Military", description: "Maximum privacy" },
+  // internal id stays "military" so existing settings keep working
+  military: { label: "Private", description: "Nothing kept on this computer after you leave" },
   offroad: { label: "Offroad", description: "Offline work and saved pages" },
 };
 

@@ -299,6 +299,9 @@ export default function SettingsPanel({
                     );
                   })}
                 </div>
+                <p className="text-sm text-slate-400 dark:text-slate-500">
+                  private mode keeps no history, tabs or cookies on this computer. websites and your network can still see what you do online.
+                </p>
               </Section>
             </div>
           </div>

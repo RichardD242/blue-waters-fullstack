@@ -4,6 +4,7 @@ import { looksLikeUrl } from "../utils/url.ts";
 import { isFjordUrl } from "../utils/fjordUrl.ts";
 import { useSuggestionBox } from "../hooks/useSuggestions.ts";
 import SuggestionList from "./SuggestionList.tsx";
+import { hideOverlay, onOverlay, overlayAvailable, showOverlay } from "../overlay.ts";
 
 interface AddressBarProps {
   value: string;
@@ -20,7 +21,7 @@ export default function AddressBar({ value, themeClass, dark }: AddressBarProps)
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useSuggestionBox({ input });
   // pages are drawn above the window's html, so the dropdown lives in an overlay on top of them
-  const overlay = window.electron?.suggestionsOverlay?.show ? window.electron.suggestionsOverlay : null;
+  const overlay = overlayAvailable();
 
   useEffect(() => {
     setInput(value);
@@ -42,31 +43,28 @@ export default function AddressBar({ value, themeClass, dark }: AddressBarProps)
 
   useEffect(() => {
     if (!overlay) return;
-    const offPick = overlay.onPicked?.((index) => {
-      const item = latest.current.items[index];
-      if (item) latest.current.pick(item);
+    return onOverlay("address", {
+      pick: (index) => {
+        const item = latest.current.items[index];
+        if (item) latest.current.pick(item);
+      },
+      hover: (index) => latest.current.setHighlighted(index),
+      dismiss: () => latest.current.close(),
     });
-    const offHover = overlay.onHovered?.((index) => latest.current.setHighlighted(index));
-    const offDismiss = overlay.onDismiss?.(() => latest.current.close());
-    return () => {
-      offPick?.();
-      offHover?.();
-      offDismiss?.();
-      overlay.hide?.();
-    };
   }, [overlay]);
 
   const overlayKey = JSON.stringify([box.visible, box.items, box.highlighted, themeClass, dark]);
   useEffect(() => {
     if (!overlay) return;
     if (!box.visible) {
-      overlay.hide?.();
+      hideOverlay("address");
       return;
     }
     const place = () => {
       const rect = box.containerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      overlay.show?.(
+      showOverlay(
+        "address",
         { items: box.items, highlighted: box.highlighted, themeClass, dark },
         { x: rect.left - OVERLAY_PAD, y: rect.bottom, width: rect.width + OVERLAY_PAD * 2 },
       );
