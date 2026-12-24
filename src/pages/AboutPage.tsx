@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTitle } from "./usePage.ts";
 
 // the photograph lives at public/fjordranger/about-hike.webp (kept out of git, see .gitignore).
@@ -7,13 +7,8 @@ const PHOTO = "./fjordranger/about-hike.webp";
 
 // fjord://about
 export default function AboutPage() {
-  const [version, setVersion] = useState("");
   const [photo, setPhoto] = useState<"loading" | "ok" | "missing">("loading");
   useTitle("about");
-
-  useEffect(() => {
-    window.electron?.page?.info().then((info) => setVersion(info.version ?? ""));
-  }, []);
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 bg-white px-4 py-10 dark:bg-slate-900">
@@ -31,7 +26,6 @@ export default function AboutPage() {
       <div className="flex flex-col items-center gap-1 text-center">
         <p className="text-sm text-slate-600 dark:text-slate-300">made by richard daubner</p>
         <p className="text-xs text-slate-400 dark:text-slate-500">Arcteryx of Browsers</p>
-        {version && <p className="pt-2 text-xs tabular-nums text-slate-400 dark:text-slate-500">{version}</p>}
       </div>
     </main>
   );
