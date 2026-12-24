@@ -44,7 +44,7 @@ const attached = new WeakSet();
 let push = () => {};
 
 function snapshot() {
-  return list.map((d) => ({ ...d }));
+  return list.map((d) => ({ ...d, private: /^private-/.test(d.partition) }));
 }
 
 function attach(ses, partition = "default") {

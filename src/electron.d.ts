@@ -39,7 +39,7 @@ export interface ChromeProfile {
 export interface SiteInfo {
   origin: string | null;
   host: string;
-  security: "secure" | "insecure" | "internal" | "file" | "error";
+  security: "secure" | "mixed" | "insecure" | "internal" | "file" | "error";
   privateSession: boolean;
   permissions: { name: "camera" | "microphone" | "location" | "notifications"; state: "allow" | "block" | "ask" }[];
 }

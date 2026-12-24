@@ -8,7 +8,7 @@ import { hideOverlay, onOverlay, overlayAvailable, showOverlay } from "../overla
 
 interface AddressBarProps {
   value: string;
-  security?: "secure" | "insecure" | "internal" | "file" | "error";
+  security?: "secure" | "mixed" | "insecure" | "internal" | "file" | "error";
   /** opens the site information menu under this button */
   onSiteInfo?: (rect: DOMRect) => void;
   /** page zoom of the tab (1 = 100 %); anything else shows a small button that resets it */
@@ -85,13 +85,13 @@ export default function AddressBar({ value, security, onSiteInfo, zoom = 1, onRe
     <div ref={box.containerRef} className="relative w-full max-w-2xl">
       <form onSubmit={box.handleSubmit}>
         <div className="relative">
-          {input === value && onSiteInfo && (security === "secure" || security === "insecure") ? (
+          {input === value && onSiteInfo && (security === "secure" || security === "mixed" || security === "insecure") ? (
             <button
               type="button"
               onClick={(event) => onSiteInfo(event.currentTarget.getBoundingClientRect())}
-              aria-label={security === "secure" ? "site information, secure connection" : "site information, not secure"}
-              title={security === "secure" ? "secure connection" : "not secure"}
-              className={`absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-slate-700 ${security === "insecure" ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"}`}
+              aria-label={security === "secure" ? "site information, secure connection" : security === "mixed" ? "site information, not fully secure" : "site information, not secure"}
+              title={security === "secure" ? "secure connection" : security === "mixed" ? "not fully secure" : "not secure"}
+              className={`absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-slate-700 ${security === "secure" ? "text-slate-400 dark:text-slate-500" : "text-amber-600 dark:text-amber-400"}`}
             >
               {security === "secure" ? <Lock size={14} /> : <TriangleAlert size={14} />}
             </button>

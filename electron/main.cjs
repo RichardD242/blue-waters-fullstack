@@ -24,7 +24,7 @@ const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
 registerFjordScheme();
 
 const DEV_SERVER_URL = process.env.ELECTRON_START_URL;
-const MEMORY_PARTITIONS = ["military", "private"];
+const MEMORY_PARTITIONS = ["military"];
 const LOCK_CHECK_MS = 5000;
 
 /** @type {BrowserWindow | null} */
@@ -35,14 +35,58 @@ let uiScreen = "fullscreen"; // what the window shows: "browser" or a full-windo
 
 // ---------- sessions ----------
 
-function setupSessions() {
-  for (const name of MEMORY_PARTITIONS) {
+/** a memory-only session where no site may use camera, microphone, location, notifications, … */
+function lockDown(ses) {
+  ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  ses.setPermissionCheckHandler(() => false);
+  ses.setSpellCheckerEnabled(false);
+}
+
+/** https pages that load parts of themselves over plain http are only partly secure */
+const watched = new WeakSet();
+function watchConnections(ses) {
+  if (watched.has(ses)) return;
+  watched.add(ses);
+  ses.webRequest.onCompleted({ urls: ["http://*/*", "ws://*/*"] }, (details) => {
+    if (details.resourceType !== "mainFrame" && details.webContentsId) tabs?.markMixed(details.webContentsId);
+  });
+}
+
+// ---------- private sessions ----------
+// every private session gets its own in-memory partition ("private-1", "private-2", …). when it ends,
+// the old partition is wiped in the background while new private tabs already use the next one, so
+// a cleanup can never reach a newly opened private session.
+
+let privateGeneration = 1;
+const preparedPrivate = new Set();
+const currentPrivatePartition = () => `private-${privateGeneration}`;
+
+function privatePartition() {
+  const name = currentPrivatePartition();
+  if (!preparedPrivate.has(name)) {
+    preparedPrivate.add(name);
     const ses = session.fromPartition(name);
-    // no camera, microphone, location, notifications, … for any site
-    ses.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    ses.setPermissionCheckHandler(() => false);
-    ses.setSpellCheckerEnabled(false);
+    lockDown(ses);
+    watchConnections(ses);
+    serveFjordOn(ses, DEV_SERVER_URL);
+    downloads.attach(ses, name);
   }
+  return name;
+}
+
+/** the private session ends: its cookies, storage, cache, zoom and downloads list go */
+function endPrivateSession() {
+  const name = currentPrivatePartition();
+  privateGeneration++;
+  if (!preparedPrivate.has(name)) return Promise.resolve();
+  preparedPrivate.delete(name);
+  downloads.forgetPartition(name);
+  tabs?.forgetZoom(name);
+  return clearSession(name).catch(() => {});
+}
+
+function setupSessions() {
+  for (const name of MEMORY_PARTITIONS) lockDown(session.fromPartition(name));
   // military mode also asks every site not to track (Do Not Track + Global Privacy Control)
   session.fromPartition("military").webRequest.onBeforeSendHeaders((details, callback) => {
     details.requestHeaders["DNT"] = "1";
@@ -57,10 +101,11 @@ function setupSessions() {
   session.defaultSession.setPermissionRequestHandler((_c, _p, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
   // fjord:// must be served in every session a tab can use
-  for (const [name, ses] of [["default", session.defaultSession], ...[...Object.values(PARTITIONS), "private"].map((p) => [p, session.fromPartition(p)])]) {
+  for (const [name, ses] of [["default", session.defaultSession], ...Object.values(PARTITIONS).map((p) => [p, session.fromPartition(p)])]) {
     serveFjordOn(ses, DEV_SERVER_URL);
     downloads.attach(ses, name);
   }
+  for (const p of Object.values(PARTITIONS)) watchConnections(session.fromPartition(p));
 }
 
 async function clearSession(name) {
@@ -139,8 +184,7 @@ function syncTabs() {
       downloads.forgetPartition("military");
     }
     // leaving an environment closes its private tabs too
-    clearSession("private").catch(() => {});
-    downloads.forgetPartition("private");
+    endPrivateSession();
   }
   const locked = store.isLocked(state);
   tabs.setVisible(uiScreen === "browser" && !locked && Boolean(wanted));
@@ -221,10 +265,8 @@ function createWindow() {
       hybrid.indexVisit(key, visit);
       broadcastData("history");
     },
-    onLastPrivateClosed: () => {
-      clearSession("private").catch(() => {});
-      downloads.forgetPartition("private");
-    },
+    onLastPrivateClosed: () => endPrivateSession(),
+    privatePartition,
     onFound: (result) => win?.webContents.send("find:result", result),
     hasDownloads: (contents) => downloads.busyFor(contents),
     // right click, "search the web for …": a new tab next to the page, in the same kind of session
@@ -319,7 +361,8 @@ handle("app:migrate", ["ui"], (_event, _kind, data) => {
 
 handle("app:clear-all", ["ui", "fjord"], async () => {
   tabs?.unload();
-  for (const name of [...Object.values(PARTITIONS), "private"]) await clearSession(name).catch(() => {});
+  for (const name of Object.values(PARTITIONS)) await clearSession(name).catch(() => {});
+  await endPrivateSession();
   library.clearAll();
   packs.clearAll();
   store.clearAll();
@@ -434,9 +477,12 @@ handle("search:dispatch", ["ui", "fjord"], (event, kind, text, scope) => {
 });
 
 // suggestions come only from this computer: history, bookmarks, open tabs, saved resources
-handle("suggest", ["ui", "fjord"], (_event, _kind, text) =>
-  hybrid.suggest(text, { key: dataKey(), tabs: tabs?.state().tabs ?? [], mode: store.getApp().mode }),
-);
+// private tabs are only ever suggested inside private tabs
+handle("suggest", ["ui", "fjord"], (event, kind, text) => {
+  const privateAsker = askerIsPrivate(event, kind);
+  const open = (tabs?.state().tabs ?? []).filter((t) => privateAsker || !t.private);
+  return hybrid.suggest(text, { key: dataKey(), tabs: open, mode: store.getApp().mode });
+});
 
 handle("suggestion:open", ["ui", "fjord"], (event, kind, item) => {
   if (!item || typeof item !== "object") return false;
@@ -494,10 +540,10 @@ handle("library:refresh", ["fjord"], async (_event, _kind, id) => {
   const item = library.get(String(id));
   if (!item || !isWebUrl(item.sourceUrl)) return { ok: false, error: "this item has no web address to update from" };
   if (!net.isOnline()) return { ok: false, error: "you're offline" };
-  if (item.kind === "pdf") return library.savePdf(item.sourceUrl, session.fromPartition(PARTITIONS[dataKey()] ?? "private"), item.title);
+  if (item.kind === "pdf") return library.savePdf(item.sourceUrl, session.fromPartition(PARTITIONS[dataKey()] ?? PARTITIONS.bluewaters), item.title);
   const hidden = new BrowserWindow({
     show: false,
-    webPreferences: { partition: PARTITIONS[dataKey()] ?? "private", sandbox: true, contextIsolation: true, nodeIntegration: false },
+    webPreferences: { partition: PARTITIONS[dataKey()] ?? PARTITIONS.bluewaters, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   try {
     await hidden.loadURL(item.sourceUrl);
@@ -797,9 +843,14 @@ handle("backup:restore", ["fjord"], async (_event, _kind, token) => {
 
 // ---------- downloads ----------
 
-downloads.onChange(() => broadcast("downloads:changed", downloads.snapshot()));
+// private downloads are only listed in private tabs (the window gets all and shows what fits its active tab)
+const downloadsFor = (isPrivate) => downloads.snapshot().filter((d) => isPrivate || !d.private);
+downloads.onChange(() => {
+  if (win && !win.isDestroyed()) win.webContents.send("downloads:changed", downloads.snapshot());
+  for (const wc of fjordContents()) wc.send("downloads:changed", downloadsFor(Boolean(tabs?.tabFor(wc)?.private)));
+});
 downloads.setPreferences(() => ({ folder: store.getApp().downloadFolder, ask: Boolean(store.getApp().askDownload) }));
-handle("downloads:get", ["ui", "fjord"], () => downloads.snapshot());
+handle("downloads:get", ["ui", "fjord"], (event, kind) => (kind === "ui" ? downloads.snapshot() : downloadsFor(askerIsPrivate(event, kind))));
 listen("downloads:cancel", ["ui", "fjord"], (_event, id) => downloads.cancel(String(id)));
 listen("downloads:open", ["ui", "fjord"], (_event, id) => downloads.open(String(id)));
 listen("downloads:show", ["ui", "fjord"], (_event, id) => downloads.showInFolder(String(id)));
@@ -839,6 +890,16 @@ app.whenReady().then(() => {
 app.on("before-quit", () => {
   tabs?.saveNow();
   localIndex.close();
+});
+
+// memory-only sessions (private, military) are wiped before the app ends
+let wiped = false;
+app.on("will-quit", (event) => {
+  if (wiped) return;
+  event.preventDefault();
+  wiped = true;
+  const done = Promise.all([endPrivateSession(), clearSession("military").catch(() => {})]);
+  Promise.race([done, new Promise((resolve) => setTimeout(resolve, 2000))]).finally(() => app.quit());
 });
 
 app.on("window-all-closed", () => {

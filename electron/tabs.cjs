@@ -27,11 +27,15 @@ const DISCARD_CHECK_MS = 60 * 1000;
 
 const isWebUrl = (url) => /^https?:\/\//i.test(String(url));
 /** what the site information button shows */
-function securityOf(url, error) {
+function securityOf(url, error, mixed) {
   if (/^fjord:/i.test(url)) return "internal";
   if (/^file:/i.test(url)) return "file";
   if (error) return "error";
-  if (/^https:/i.test(url)) return "secure"; // chromium refuses pages with bad certificates
+  if (/^https:/i.test(url)) {
+    // chromium refuses pages with bad certificates; parts of the page loaded without encryption
+    // (pictures, media, frames over http) make it only partly secure
+    return mixed ? "mixed" : "secure";
+  }
   if (/^http:/i.test(url)) return "insecure";
   return "internal";
 }
@@ -68,6 +72,7 @@ class TabManager {
    *   onSearch: (text: string, tab: object) => void,
    *   onSaveOffline: (tab: object) => void,
    *   hasDownloads: (webContents: Electron.WebContents) => boolean,
+   *   privatePartition: () => string,
    * }} options
    */
   constructor(win, options) {
@@ -95,7 +100,8 @@ class TabManager {
 
   partitionFor(isPrivate) {
     if (this.dataKey === "military") return "military";
-    return isPrivate ? "private" : PARTITIONS[this.dataKey];
+    // every private session has its own partition name: ending one can never touch the next
+    return isPrivate ? this.options.privatePartition() : PARTITIONS[this.dataKey];
   }
 
   get military() {
@@ -212,8 +218,8 @@ class TabManager {
       if (!tab.private && !this.military) this.options.onTitle(tab, wc.getURL(), title);
     });
     wc.on("page-favicon-updated", (_event, favicons) => {
-      // military mode: no favicons at all
-      tab.favicon = this.military ? null : favicons.find((f) => /^(https?|data):/i.test(f)) ?? null;
+      // military mode and private tabs: no favicons kept at all
+      tab.favicon = this.military || tab.private ? null : favicons.find((f) => /^(https?|data):/i.test(f)) ?? null;
       changed();
     });
     wc.on("did-navigate", (_event, url) => {
@@ -229,6 +235,10 @@ class TabManager {
     // a new page starts: forget the old error / crash
     wc.on("did-start-navigation", (details) => {
       if (!details.isMainFrame || details.isSameDocument) return;
+      if (tab.mixed) {
+        tab.mixed = false;
+        changed();
+      }
       if (tab.error || tab.crashed) {
         tab.error = null;
         tab.crashed = false;
@@ -628,6 +638,19 @@ class TabManager {
     this.push();
   }
 
+  /** a private session ended: its zoom levels go too */
+  forgetZoom(partition) {
+    for (const key of [...this.zoomMemory.keys()]) if (key.startsWith(`${partition}|`)) this.zoomMemory.delete(key);
+  }
+
+  /** something on an https page was loaded without encryption */
+  markMixed(webContentsId) {
+    const tab = this.tabs.find((t) => t.view && !t.view.webContents.isDestroyed() && t.view.webContents.id === webContentsId);
+    if (!tab || tab.mixed || !/^https:/i.test(tab.url)) return;
+    tab.mixed = true;
+    this.push();
+  }
+
   zoomActive(delta) {
     this.zoomTab(this.active, delta);
   }
@@ -739,7 +762,7 @@ class TabManager {
           error: t.error,
           crashed: t.crashed,
           offline: this.options.describeOffline(t.url),
-          security: securityOf(t.url, t.error),
+          security: securityOf(t.url, t.error, t.mixed),
           pinned: t.pinned,
           audible: t.audible,
           muted: t.muted,

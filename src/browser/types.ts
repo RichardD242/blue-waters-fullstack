@@ -26,7 +26,7 @@ export interface TabState {
   error?: { code: number; description: string; url: string } | null;
   crashed?: boolean;
   /** what the site information button shows */
-  security?: "secure" | "insecure" | "internal" | "file" | "error";
+  security?: "secure" | "mixed" | "insecure" | "internal" | "file" | "error";
   pinned?: boolean;
   /** playing sound right now */
   audible?: boolean;
@@ -132,6 +132,8 @@ export interface DownloadItem {
   url: string;
   state: "progressing" | "completed" | "cancelled" | "interrupted";
   paused?: boolean;
+  /** from a private session */
+  private?: boolean;
   canResume?: boolean;
   received: number;
   total: number;

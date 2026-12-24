@@ -182,7 +182,9 @@ export default function Browser({ theme, mode }: BrowserProps) {
 
   const webPage = Boolean(active && /^https?:/i.test(active.url));
   const starred = webPage && bookmarks.some((b) => b.url === active!.url);
-  const busyDownloads = downloads.filter((d) => d.state === "progressing").length;
+  // a private session's downloads only show while a private tab is active
+  const visibleDownloads = downloads.filter((d) => !d.private || active?.private);
+  const busyDownloads = visibleDownloads.filter((d) => d.state === "progressing").length;
 
   // ---------- the browser menu: environments, modes, and fjord ranger's pages ----------
 
@@ -304,7 +306,15 @@ export default function Browser({ theme, mode }: BrowserProps) {
     const items: { item: OverlayMenuItem; run: () => void }[] = [
       { item: { label: info.host || "this page", disabled: true }, run: () => {} },
       {
-        item: { label: info.security === "secure" ? "secure connection" : "not secure: what you send here can be read on the network", disabled: true },
+        item: {
+          label:
+            info.security === "secure"
+              ? "secure connection"
+              : info.security === "mixed"
+              ? "not fully secure: parts of this page load without encryption"
+              : "not secure: what you send here can be read on the network",
+          disabled: true,
+        },
         run: () => {},
       },
     ];
@@ -455,7 +465,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
               )}
             </button>
           )}
-          {downloads.length > 0 && (
+          {visibleDownloads.length > 0 && (
             <button
               type="button"
               onClick={() => go("fjord://downloads")}
