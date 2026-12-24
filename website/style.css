@@ -90,11 +90,11 @@ body {
   font-family: "PT Serif", Georgia, "Times New Roman", serif;
   font-weight: 400;
   /* the name fills the sky: about the full width, and never taller than the sky on short screens */
-  font-size: min(19.5vw, 33vh);
+  font-size: min(20.3vw, 34vh);
   line-height: 0.9;
-  letter-spacing: -0.075em;
+  letter-spacing: -0.11em;
   /* the tracking also pulls in after the last letter: give that back so the name stays centred */
-  padding-right: 0.075em;
+  padding-right: 0.11em;
   color: var(--ink);
   text-align: center;
   white-space: nowrap;
@@ -103,19 +103,8 @@ body {
   animation: appear 1.2s var(--ease) 0.5s both;
 }
 
-/* tight, but no two letters ever touch: these pairs keep a sliver of space
-   (measured from pt serif's outlines: R-a, a-n and n-g are the closest) */
-.k-ra {
-  letter-spacing: -0.073em;
-}
-
-.k-an {
-  letter-spacing: -0.043em;
-}
-
-.k-ng {
-  letter-spacing: -0.068em;
-}
+/* very tight, but no two letters ever touch: the letters in spans (index.html) keep at least
+   0.012em of space to their neighbour, measured from pt serif's outlines; the word gap stays clear */
 
 /* ---------- download beta ---------- */
 
