@@ -25,7 +25,8 @@ export default function SuggestionsPage() {
   // report the height so the overlay is exactly as tall as the list (+ room for the shadow)
   useLayoutEffect(() => {
     const list = listRef.current?.querySelector("ul");
-    if (list) overlay?.size?.(list.offsetHeight + 8 + 24);
+    // the full height; the main process caps it at the window and the list scrolls
+    if (list) overlay?.size?.(list.scrollHeight + 2 + 8 + 24);
   });
 
   if (!data) return null;
@@ -35,7 +36,8 @@ export default function SuggestionsPage() {
         {data.kind === "menu" ? (
           <ul
             role="menu"
-            className="absolute left-0 right-0 top-full z-20 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1.5 text-left shadow-lg dark:border-slate-700 dark:bg-slate-800"
+            style={{ maxHeight: "calc(100vh - 32px)" }}
+            className="absolute left-0 right-0 top-full z-20 mt-2 overflow-y-auto rounded-2xl border border-slate-200 bg-white py-1.5 text-left shadow-lg dark:border-slate-700 dark:bg-slate-800"
           >
             {(data.menu ?? []).map((item, index) => (
               <li key={`${item.label}-${index}`} role="none">
@@ -65,6 +67,7 @@ export default function SuggestionsPage() {
             highlighted={data.highlighted}
             onPick={(item) => overlay?.pick?.(data.items.indexOf(item))}
             onHover={(index) => overlay?.hover?.(index)}
+            scroll
           />
         )}
       </div>

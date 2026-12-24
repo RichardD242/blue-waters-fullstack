@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Clock, Globe, HardDrive, PanelTop, Search, Star, WifiOff } from "lucide-react";
 import type { Suggestion } from "../types.ts";
 
@@ -7,6 +8,8 @@ interface SuggestionListProps {
   onPick: (suggestion: Suggestion) => void;
   onHover: (index: number) => void;
   large?: boolean;
+  /** in the overlay: scroll inside instead of growing past the window */
+  scroll?: boolean;
 }
 
 const ICONS = {
@@ -20,13 +23,21 @@ const ICONS = {
   saved: WifiOff,
 } as const;
 
-export default function SuggestionList({ items, highlighted, onPick, onHover, large = false }: SuggestionListProps) {
+export default function SuggestionList({ items, highlighted, onPick, onHover, large = false, scroll = false }: SuggestionListProps) {
   const row = large ? "px-5 py-3 text-base" : "px-4 py-2.5 text-sm";
+  const list = useRef<HTMLUListElement>(null);
+
+  // arrow keys: keep the highlighted row visible
+  useEffect(() => {
+    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [highlighted]);
 
   return (
     <ul
+      ref={list}
       role="listbox"
-      className="absolute left-0 right-0 top-full z-20 mt-2 overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-lg dark:border-slate-700 dark:bg-slate-800"
+      style={scroll ? { maxHeight: "calc(100vh - 32px)" } : undefined}
+      className={`absolute left-0 right-0 top-full z-20 mt-2 rounded-2xl border border-slate-200 bg-white text-left shadow-lg dark:border-slate-700 dark:bg-slate-800 ${scroll ? "overflow-y-auto" : "overflow-hidden"}`}
     >
       {items.map((suggestion, index) => {
         const Icon = ICONS[suggestion.type] ?? Search;

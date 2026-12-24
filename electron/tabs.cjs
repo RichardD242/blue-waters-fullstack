@@ -476,7 +476,9 @@ class TabManager {
   placeOverlay() {
     if (!this.overlay || !this.overlayRect) return;
     const { x, y, width } = this.overlayRect;
-    const height = this.overlayHeight || 320;
+    // never past the bottom of the window: the list scrolls inside instead
+    const room = Math.max(80, this.win.getContentBounds().height - Math.round(y) - 8);
+    const height = Math.min(this.overlayHeight || 320, room);
     this.overlay.setBounds({ x: Math.round(x), y: Math.round(y), width: Math.round(width), height });
   }
 
