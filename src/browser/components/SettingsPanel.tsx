@@ -66,7 +66,34 @@ export default function SettingsPanel({
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState("");
-  const [confirming, setConfirming] = useState<"remove-passcode" | "clear-data" | null>(null);
+  const [confirming, setConfirming] = useState<"remove-passcode" | "clear-data" | "clear-history" | "clear-site-data" | "clear-permissions" | null>(null);
+  const [cleared, setCleared] = useState("");
+
+  async function clearPart(what: "history" | "siteData" | "permissions", done: string) {
+    await window.electron?.clearData?.({ [what]: true });
+    setConfirming(null);
+    setCleared(done);
+  }
+
+  /** one selective clearing row: a button, then a confirm step */
+  const clearRow = (label: string, id: "clear-history" | "clear-site-data" | "clear-permissions", what: "history" | "siteData" | "permissions", done: string) => (
+    <Row label={label}>
+      {confirming === id ? (
+        <>
+          <button type="button" onClick={() => setConfirming(null)} className={buttonSecondary}>
+            cancel
+          </button>
+          <button type="button" onClick={() => clearPart(what, done)} className={buttonDanger}>
+            clear
+          </button>
+        </>
+      ) : (
+        <button type="button" onClick={() => setConfirming(id)} className={buttonSecondary}>
+          clear
+        </button>
+      )}
+    </Row>
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -254,6 +281,14 @@ export default function SettingsPanel({
               </Section>
 
               <Section title="Data">
+                {mode !== "military" && (
+                  <>
+                    {clearRow("History of this environment", "clear-history", "history", "history cleared")}
+                    {clearRow("Cookies and site data of this environment", "clear-site-data", "siteData", "cookies and site data cleared, you're signed out of websites here")}
+                    {clearRow("Site permissions of this environment", "clear-permissions", "permissions", "sites will ask again")}
+                    {cleared && <p className="text-right text-sm text-slate-500 dark:text-slate-400">{cleared}</p>}
+                  </>
+                )}
                 <Row label="Clear all data">
                   {confirming === "clear-data" ? (
                     <>

@@ -30,7 +30,7 @@ function snapshot() {
   return list.map((d) => ({ ...d }));
 }
 
-function attach(ses) {
+function attach(ses, partition = "default") {
   if (attached.has(ses)) return;
   attached.add(ses);
   ses.on("will-download", (_event, item) => {
@@ -44,6 +44,7 @@ function attach(ses) {
       total: item.getTotalBytes(),
       savePath: item.getSavePath(),
       startedAt: Date.now(),
+      partition,
     };
     list.unshift(entry);
     list.splice(MAX_KEPT);
@@ -67,6 +68,7 @@ function attach(ses) {
       entry.received = item.getReceivedBytes();
       entry.savePath = item.getSavePath();
       items.delete(entry.id);
+      if (entry.forget) list.splice(list.indexOf(entry), 1);
       push();
     });
   });
@@ -86,9 +88,19 @@ function showInFolder(id) {
   if (entry?.savePath) shell.showItemInFolder(entry.savePath);
 }
 
+/** a private session ended: its downloads leave the list (the files you downloaded stay on disk) */
+function forgetPartition(partition) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (list[i].partition !== partition) continue;
+    if (list[i].state === "progressing") list[i].forget = true;
+    else list.splice(i, 1);
+  }
+  push();
+}
+
 function clearFinished() {
   for (let i = list.length - 1; i >= 0; i--) if (list[i].state !== "progressing") list.splice(i, 1);
   push();
 }
 
-module.exports = { attach, snapshot, cancel, open, showInFolder, clearFinished, onChange: (fn) => (push = fn) };
+module.exports = { attach, forgetPartition, snapshot, cancel, open, showInFolder, clearFinished, onChange: (fn) => (push = fn) };

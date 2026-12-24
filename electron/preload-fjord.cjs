@@ -23,6 +23,7 @@ if (window.location.protocol === "fjord:") {
       clearAll: () => ipcRenderer.invoke("app:clear-all"),
       onChanged: on("app:changed"),
     },
+    clearData: (what) => ipcRenderer.invoke("data:clear", what),
     page: {
       info: () => ipcRenderer.invoke("page:info"),
       navigate: (url) => ipcRenderer.invoke("page:navigate", String(url)),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Globe, Search } from "lucide-react";
+import { Globe, Lock, Search, TriangleAlert } from "lucide-react";
 import { looksLikeUrl } from "../utils/url.ts";
 import { isFjordUrl } from "../utils/fjordUrl.ts";
 import { useSuggestionBox } from "../hooks/useSuggestions.ts";
@@ -8,6 +8,9 @@ import { hideOverlay, onOverlay, overlayAvailable, showOverlay } from "../overla
 
 interface AddressBarProps {
   value: string;
+  security?: "secure" | "insecure" | "internal" | "file" | "error";
+  /** opens the site information menu under this button */
+  onSiteInfo?: (rect: DOMRect) => void;
   /** theme of the window, so the dropdown (drawn in its own overlay page) looks the same */
   themeClass: string;
   dark: boolean;
@@ -16,7 +19,7 @@ interface AddressBarProps {
 // the overlay page is a bit wider than the dropdown so its shadow isn't cut off
 const OVERLAY_PAD = 12;
 
-export default function AddressBar({ value, themeClass, dark }: AddressBarProps) {
+export default function AddressBar({ value, security, onSiteInfo, themeClass, dark }: AddressBarProps) {
   const [input, setInput] = useState(value);
   const inputRef = useRef<HTMLInputElement>(null);
   const box = useSuggestionBox({ input });
@@ -78,7 +81,17 @@ export default function AddressBar({ value, themeClass, dark }: AddressBarProps)
     <div ref={box.containerRef} className="relative w-full max-w-2xl">
       <form onSubmit={box.handleSubmit}>
         <div className="relative">
-          {looksLikeUrl(input) || isFjordUrl(input) ? (
+          {input === value && onSiteInfo && (security === "secure" || security === "insecure") ? (
+            <button
+              type="button"
+              onClick={(event) => onSiteInfo(event.currentTarget.getBoundingClientRect())}
+              aria-label={security === "secure" ? "site information, secure connection" : "site information, not secure"}
+              title={security === "secure" ? "secure connection" : "not secure"}
+              className={`absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-slate-700 ${security === "insecure" ? "text-amber-600 dark:text-amber-400" : "text-slate-400 dark:text-slate-500"}`}
+            >
+              {security === "secure" ? <Lock size={14} /> : <TriangleAlert size={14} />}
+            </button>
+          ) : looksLikeUrl(input) || isFjordUrl(input) ? (
             <Globe
               size={16}
               className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 dark:text-slate-500"

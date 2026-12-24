@@ -21,6 +21,16 @@ const EXTERNAL_SCHEMES = ["mailto:", "tel:", "sms:"];
 const SAVE_DELAY_MS = 400;
 
 const isWebUrl = (url) => /^https?:\/\//i.test(String(url));
+/** what the site information button shows */
+function securityOf(url, error) {
+  if (/^fjord:/i.test(url)) return "internal";
+  if (/^file:/i.test(url)) return "file";
+  if (error) return "error";
+  if (/^https:/i.test(url)) return "secure"; // chromium refuses pages with bad certificates
+  if (/^http:/i.test(url)) return "insecure";
+  return "internal";
+}
+
 const originOf = (url) => {
   try {
     return new URL(url).origin;
@@ -40,6 +50,7 @@ class TabManager {
    *   describeOffline: (url: string) => object | null,
    *   onVisit: (tab: object, url: string) => void,
    *   onTitle: (tab: object, url: string, title: string) => void,
+   *   onLastPrivateClosed: () => void,
    * }} options
    */
   constructor(win, options) {
@@ -262,10 +273,13 @@ class TabManager {
     const index = this.tabs.findIndex((t) => t.id === id);
     if (index < 0) return;
     const [tab] = this.tabs.splice(index, 1);
+    const lastPrivate = tab.private && !this.tabs.some((t) => t.private);
     if (!tab.private && !this.military && tab.url) {
       this.closed = [{ url: tab.url, title: tab.title }, ...this.closed].slice(0, 25);
     }
     this.destroyView(tab);
+    // the last private tab is gone: wipe the private session
+    if (lastPrivate) this.options.onLastPrivateClosed();
     if (this.tabs.length === 0) {
       this.create({ url: HOME });
       return;
@@ -411,6 +425,7 @@ class TabManager {
           error: t.error,
           crashed: t.crashed,
           offline: this.options.describeOffline(t.url),
+          security: securityOf(t.url, t.error),
         };
       }),
     };

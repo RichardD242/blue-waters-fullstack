@@ -25,6 +25,8 @@ export interface TabState {
   /** the page couldn't load (the window shows an error screen) */
   error?: { code: number; description: string; url: string } | null;
   crashed?: boolean;
+  /** what the site information button shows */
+  security?: "secure" | "insecure" | "internal" | "file" | "error";
   /** the tab shows a saved offline copy */
   offline?: { title: string; sourceUrl: string; savedAt: string; kind: string } | null;
 }

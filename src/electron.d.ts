@@ -24,6 +24,14 @@ export interface AppState {
 
 export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark">>;
 
+export interface SiteInfo {
+  origin: string | null;
+  host: string;
+  security: "secure" | "insecure" | "internal" | "file" | "error";
+  privateSession: boolean;
+  permissions: { name: "camera" | "microphone" | "location" | "notifications"; state: "allow" | "block" | "ask" }[];
+}
+
 export interface TabsSnapshot {
   activeId: string | null;
   canReopen?: boolean;
@@ -99,6 +107,13 @@ export interface ElectronBridge {
     hover?: (index: number) => void;
     size?: (height: number) => void;
   };
+  /** window only: the active tab's site */
+  site?: {
+    info: () => Promise<SiteInfo | null>;
+    setPermission: (name: string, state: "allow" | "block" | "ask") => Promise<boolean>;
+  };
+  /** clear the current environment's history, cookies and site data, or site permissions */
+  clearData?: (what: { history?: boolean; siteData?: boolean; permissions?: boolean }) => Promise<boolean>;
   /** fjord pages only */
   page?: {
     info: () => Promise<{ private: boolean; military: boolean; mode: Mode; online: boolean }>;

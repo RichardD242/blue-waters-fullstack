@@ -51,6 +51,11 @@ contextBridge.exposeInMainWorld("electron", {
   searchDispatch: (text, scope) => ipcRenderer.invoke("search:dispatch", String(text), scope ?? "auto"),
   suggest: (query) => ipcRenderer.invoke("suggest", String(query)).catch(() => []),
   openSuggestion: (item) => ipcRenderer.invoke("suggestion:open", item),
+  site: {
+    info: () => ipcRenderer.invoke("site:info"),
+    setPermission: (name, state) => ipcRenderer.invoke("site:set-permission", String(name), String(state)),
+  },
+  clearData: (what) => ipcRenderer.invoke("data:clear", what),
   bookmarks: {
     get: () => ipcRenderer.invoke("bookmarks:get"),
     toggle: (bookmark) => ipcRenderer.invoke("bookmarks:toggle", bookmark),

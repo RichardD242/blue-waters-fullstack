@@ -14,6 +14,7 @@ const packs = require("./packs.cjs");
 const localIndex = require("./localindex.cjs");
 const downloads = require("./downloads.cjs");
 const bookmarksIo = require("./bookmarks-io.cjs");
+const permissions = require("./permissions.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -46,10 +47,17 @@ function setupSessions() {
     details.requestHeaders["Sec-GPC"] = "1";
     callback({ requestHeaders: details.requestHeaders });
   });
+  // every environment asks before a site may use camera, microphone, location or notifications
+  for (const key of ["bluewaters", "whitehighlands", "offroad"]) {
+    permissions.attach(session.fromPartition(PARTITIONS[key]), key, () => win);
+  }
+  // the default session only shows fjord ranger's own overlay: nothing may ask for anything there
+  session.defaultSession.setPermissionRequestHandler((_c, _p, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
   // fjord:// must be served in every session a tab can use
-  for (const ses of [session.defaultSession, ...[...Object.values(PARTITIONS), "private"].map((p) => session.fromPartition(p))]) {
+  for (const [name, ses] of [["default", session.defaultSession], ...[...Object.values(PARTITIONS), "private"].map((p) => [p, session.fromPartition(p)])]) {
     serveFjordOn(ses, DEV_SERVER_URL);
-    downloads.attach(ses);
+    downloads.attach(ses, name);
   }
 }
 
@@ -126,7 +134,11 @@ function syncTabs() {
     if (previous === "military") {
       store.dropMilitary();
       clearSession("military").catch(() => {});
+      downloads.forgetPartition("military");
     }
+    // leaving an environment closes its private tabs too
+    clearSession("private").catch(() => {});
+    downloads.forgetPartition("private");
   }
   const locked = store.isLocked(state);
   tabs.setVisible(uiScreen === "browser" && !locked && Boolean(wanted));
@@ -196,6 +208,10 @@ function createWindow() {
       const visit = store.addVisit(key, { url, title: tab.title });
       hybrid.indexVisit(key, visit);
       broadcastData("history");
+    },
+    onLastPrivateClosed: () => {
+      clearSession("private").catch(() => {});
+      downloads.forgetPartition("private");
     },
     onTitle: (_tab, url, title) => {
       const key = tabs?.dataKey;
@@ -579,6 +595,43 @@ handle("bookmarks:export", ["fjord"], async () => {
   const picked = await dialog.showSaveDialog(win, { title: "export bookmarks", defaultPath: "fjord-ranger-bookmarks.html", filters: [{ name: "bookmarks file", extensions: ["html"] }] });
   if (picked.canceled || !picked.filePath) return false;
   fs.writeFileSync(picked.filePath, bookmarksIo.serialize(store.getBookmarks(dataKey())));
+  return true;
+});
+
+// ---------- site information and permissions (active tab) ----------
+
+handle("site:info", ["ui"], () => {
+  const tab = tabs?.active;
+  if (!tab) return null;
+  const origin = permissions.originOf(tab.url);
+  const locked = tabs.dataKey === "military" || tab.private;
+  return {
+    origin,
+    host: origin ? new URL(origin).host : "",
+    security: tabs.state().tabs.find((t) => t.id === tab.id)?.security ?? "internal",
+    privateSession: locked,
+    permissions: origin && !locked ? permissions.MANAGED.map((name) => ({ name, state: permissions.get(tabs.dataKey, origin)[name] ?? "ask" })) : [],
+  };
+});
+handle("site:set-permission", ["ui"], (_event, _kind, name, state) => {
+  const tab = tabs?.active;
+  const origin = tab && permissions.originOf(tab.url);
+  if (!origin || tabs.dataKey === "military" || tab.private) return false;
+  permissions.set(tabs.dataKey, origin, String(name), ["allow", "block", "ask"].includes(state) ? state : "ask");
+  return true;
+});
+
+// clear browsing data of the current environment only
+handle("data:clear", ["ui", "fjord"], async (_event, _kind, what) => {
+  const key = dataKey();
+  if (key === "military") return false;
+  if (what?.history) {
+    store.clearHistory(key);
+    hybrid.reindex(key, "history");
+    broadcastData("history");
+  }
+  if (what?.siteData) await clearSession(PARTITIONS[key]).catch(() => {});
+  if (what?.permissions) permissions.clear(key);
   return true;
 });
 

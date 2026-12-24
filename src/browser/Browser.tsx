@@ -64,6 +64,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [siteMenu, setSiteMenu] = useState<{ rect: DOMRect; items: { item: OverlayMenuItem; run: () => void }[] } | null>(null);
   const [packs, setPacks] = useState<TripPack[]>([]);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const saveButton = useRef<HTMLButtonElement>(null);
@@ -257,6 +258,68 @@ export default function Browser({ theme, mode }: BrowserProps) {
     };
   }, [saveMenuOpen]);
 
+  // ---------- site information: the real address, the connection, and what the site may use ----------
+
+  const PERMISSION_LABEL: Record<string, string> = { camera: "camera", microphone: "microphone", location: "location", notifications: "notifications" };
+  const NEXT_STATE = { ask: "allow", allow: "block", block: "ask" } as const;
+  async function openSiteInfo(rect: DOMRect) {
+    const info = await window.electron?.site?.info();
+    if (!info) return;
+    const items: { item: OverlayMenuItem; run: () => void }[] = [
+      { item: { label: info.host || "this page", disabled: true }, run: () => {} },
+      {
+        item: { label: info.security === "secure" ? "secure connection" : "not secure: what you send here can be read on the network", disabled: true },
+        run: () => {},
+      },
+    ];
+    if (info.privateSession) items.push({ item: { label: "private: every permission is blocked", section: "permissions", disabled: true }, run: () => {} });
+    info.permissions.forEach((p, i) =>
+      items.push({
+        item: { label: `${PERMISSION_LABEL[p.name]}: ${p.state}`, section: i === 0 ? "permissions, click to change" : undefined },
+        run: async () => {
+          await window.electron?.site?.setPermission(p.name, NEXT_STATE[p.state]);
+          openSiteInfo(rect);
+        },
+      }),
+    );
+    setSiteMenu({ rect, items });
+  }
+  const siteMenuRef = useRef(siteMenu);
+  siteMenuRef.current = siteMenu;
+  useEffect(() => {
+    if (!overlayAvailable()) return;
+    return onOverlay("site", {
+      pick: (index) => siteMenuRef.current?.items[index]?.run(),
+      dismiss: () => setSiteMenu(null),
+    });
+  }, []);
+  const siteKey = JSON.stringify([siteMenu?.items.map((m) => m.item), themeClass, dark]);
+  useEffect(() => {
+    if (!siteMenu) {
+      hideOverlay("site");
+      return;
+    }
+    showOverlay(
+      "site",
+      { kind: "menu", menu: siteMenu.items.map((m) => m.item), items: [], highlighted: -1, themeClass, dark: dark || theme.forceDark },
+      { x: siteMenu.rect.left - 12, y: siteMenu.rect.bottom + 4, width: 340 },
+    );
+  }, [siteKey]);
+  useEffect(() => {
+    if (!siteMenu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+      setSiteMenu(null);
+    };
+    window.addEventListener("keydown", close);
+    window.addEventListener("mousedown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("mousedown", close);
+    };
+  }, [siteMenu]);
+  useEffect(() => setSiteMenu(null), [active?.id, active?.url]);
+
   const MenuIcon = military ? EyeOff : offroad ? WifiOff : null;
 
   // ---------- what the page area shows when there's no page to show ----------
@@ -309,7 +372,13 @@ export default function Browser({ theme, mode }: BrowserProps) {
               <RotateCw size={16} />
             </button>
           )}
-          <AddressBar value={addressFor(active)} themeClass={themeClass} dark={dark || theme.forceDark} />
+          <AddressBar
+            value={addressFor(active)}
+            security={active?.security}
+            onSiteInfo={openSiteInfo}
+            themeClass={themeClass}
+            dark={dark || theme.forceDark}
+          />
           {!military && (
             <button
               type="button"
