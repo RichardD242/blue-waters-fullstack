@@ -154,7 +154,6 @@ electron/
 ├── settings.cjs              search engine setting
 └── preload-ui.cjs, preload-fjord.cjs
 
-docs/                         the documentation site (next.js)
 public/                       logos, banners, environment photos, mode banners
 ```
 
@@ -166,18 +165,6 @@ npm run electron:dev
 ```
 
 that's all: no `.env`, no keys, no servers. this starts the vite dev server and an electron window pointed at it with live reload (`fjord://` pages are forwarded to vite). `npm run dev` on its own only shows the window's screens in a normal browser, without tabs or saved data.
-
-## docs
-
-the full documentation is a small next.js site in `docs/` (the same docs system as arquenix):
-
-```bash
-cd docs
-npm install
-npm run dev
-```
-
-then open `http://localhost:3000`.
 
 ## building the desktop app
 
