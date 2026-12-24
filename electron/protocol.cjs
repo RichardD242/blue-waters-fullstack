@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
 const SCHEME = "fjord";
-const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "suggestions"];
+const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "about", "suggestions"];
 const DIST = path.resolve(__dirname, "..", "dist");
 
 /** must run before app "ready" */

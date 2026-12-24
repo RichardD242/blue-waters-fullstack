@@ -9,6 +9,7 @@ import DownloadsPage from "./DownloadsPage.tsx";
 import OfflineItemPage from "./OfflineItemPage.tsx";
 import PacksPage from "./PacksPage.tsx";
 import PackPage from "./PackPage.tsx";
+import AboutPage from "./AboutPage.tsx";
 import { usePageTheme } from "./usePage.ts";
 
 // fjord://<page>: the same components as before, now as real pages in a tab
@@ -35,6 +36,8 @@ function pageFor(page: string) {
       return <BookmarksPage />;
     case "downloads":
       return <DownloadsPage />;
+    case "about":
+      return <AboutPage />;
     default:
       return <HomePage />;
   }

@@ -4,7 +4,7 @@
 import type { TabState } from "../types.ts";
 
 export const FJORD_SCHEME = "fjord://";
-const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|suggestions)(?=$|[/?#])/i;
+const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|about|suggestions)(?=$|[/?#])/i;
 
 export function isFjordUrl(value: string): boolean {
   return FJORD_URL.test(value.trim());

@@ -91,6 +91,10 @@ if (window.location.protocol === "fjord:") {
       removeVisit: (url) => ipcRenderer.invoke("history:remove-visit", String(url)),
       onChanged: on("data:changed"),
     },
+    favorites: {
+      get: () => ipcRenderer.invoke("favorites:get"),
+      set: (list) => ipcRenderer.invoke("favorites:set", list),
+    },
     bookmarks: {
       get: () => ipcRenderer.invoke("bookmarks:get"),
       toggle: (bookmark) => ipcRenderer.invoke("bookmarks:toggle", bookmark),

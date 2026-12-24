@@ -11,7 +11,7 @@ const library = require("../library.cjs");
 const packs = require("../packs.cjs");
 const store = require("../store.cjs");
 
-const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|suggestions)(?=$|[/?#])/i;
+const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|about|suggestions)(?=$|[/?#])/i;
 const isFjordUrl = (value) => FJORD_URL.test(String(value).trim());
 
 // same rules as the address bar (src/browser/utils/url.ts)

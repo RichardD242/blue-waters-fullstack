@@ -24,3 +24,6 @@ release
 *.njsproj
 *.sln
 *.sw?
+
+# the photo on fjord://about stays on this computer until it is approved for publishing
+public/fjordranger/about-hike.*

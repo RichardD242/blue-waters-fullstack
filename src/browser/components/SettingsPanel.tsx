@@ -350,6 +350,14 @@ export default function SettingsPanel({
                   )}
                 </Row>
               </Section>
+              <Section title="About">
+                <Row label="Fjord Ranger">
+                  <button type="button" onClick={() => window.location.assign("fjord://about")} className={buttonSecondary}>
+                    about
+                  </button>
+                </Row>
+              </Section>
+
               <Section title="Mode">
                 <div className="grid gap-3 sm:grid-cols-3">
                   {MODE_ORDER.map((id) => {

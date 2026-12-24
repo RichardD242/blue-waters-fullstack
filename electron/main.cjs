@@ -400,6 +400,7 @@ handle("page:info", ["fjord", "overlay"], (event) => ({
   military: tabs?.dataKey === "military",
   mode: store.getApp().mode,
   online: net.isOnline(),
+  version: require("../package.json").version,
 }));
 
 // fjord pages may send their own tab to a website, another fjord page, or a saved library file
@@ -607,6 +608,31 @@ const bookmarksChanged = () => {
   hybrid.reindex(dataKey(), "bookmarks");
   broadcastData("bookmarks");
 };
+
+// favorites: a few sites on the home page, separate for each environment (none in military mode)
+const MAX_FAVORITES = 12;
+handle("favorites:get", ["fjord"], () => (dataKey() === "military" ? [] : store.readData(dataKey(), "favorites", [])));
+handle("favorites:set", ["fjord"], (_event, _kind, list) => {
+  if (dataKey() === "military" || !Array.isArray(list)) return [];
+  const seen = new Set();
+  const clean = [];
+  for (const f of list.slice(0, MAX_FAVORITES)) {
+    const url = String(f?.url ?? "").trim();
+    if (!isWebUrl(url) || seen.has(url)) continue;
+    seen.add(url);
+    let title = String(f?.title ?? "").trim().slice(0, 40);
+    if (!title) {
+      try {
+        title = new URL(url).hostname.replace(/^www\./, "");
+      } catch {
+        continue;
+      }
+    }
+    clean.push({ title, url: url.slice(0, 2000) });
+  }
+  store.writeData(dataKey(), "favorites", clean);
+  return clean;
+});
 
 handle("bookmarks:get", ["ui", "fjord"], () => store.getBookmarks(dataKey()));
 handle("bookmarks:toggle", ["ui", "fjord"], (_event, _kind, bookmark) => {

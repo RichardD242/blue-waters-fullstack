@@ -44,6 +44,11 @@ export interface SiteInfo {
   permissions: { name: "camera" | "microphone" | "location" | "notifications"; state: "allow" | "block" | "ask" }[];
 }
 
+export interface Favorite {
+  title: string;
+  url: string;
+}
+
 export interface TabsSnapshot {
   activeId: string | null;
   canReopen?: boolean;
@@ -92,6 +97,11 @@ export interface ElectronBridge {
     onFind?: (callback: (command: { open?: boolean; step?: number }) => void) => Unsubscribe;
     onSaving?: (callback: (info: { id: string }) => void) => Unsubscribe;
     onSaved?: (callback: (info: { id: string; ok: boolean; error: string }) => void) => Unsubscribe;
+  };
+  /** fjord pages: favorites on the home page, per environment */
+  favorites?: {
+    get: () => Promise<Favorite[]>;
+    set: (list: Favorite[]) => Promise<Favorite[]>;
   };
   /** window only: find on page */
   find?: {
@@ -150,7 +160,7 @@ export interface ElectronBridge {
   clearData?: (what: { history?: boolean; siteData?: boolean; permissions?: boolean }) => Promise<boolean>;
   /** fjord pages only */
   page?: {
-    info: () => Promise<{ private: boolean; military: boolean; mode: Mode; online: boolean }>;
+    info: () => Promise<{ private: boolean; military: boolean; mode: Mode; online: boolean; version?: string }>;
     navigate: (url: string) => Promise<boolean>;
   };
   /** every search box: a website, a web search (provider page) or a search on this device */

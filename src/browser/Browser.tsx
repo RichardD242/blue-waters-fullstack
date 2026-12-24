@@ -202,6 +202,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
     { item: { label: "trip packs" }, run: () => go("fjord://packs") },
     { item: { label: "reopen closed tab", disabled: !snapshot.canReopen }, run: () => api?.reopen() },
     { item: { label: "settings" }, run: () => go("fjord://settings") },
+    { item: { label: "about" }, run: () => go("fjord://about") },
   ];
   const menuRef = useRef(menu);
   menuRef.current = menu;
