@@ -24,12 +24,14 @@ npx serve .
 
 ## the download button
 
-It stays unavailable until `config.js` has `downloadUrl` set to an installer attached to a release of
-this repository, such as
+It points to the Windows zip of the current release, set in `config.js`:
 
 ```
-https://github.com/RichardD242/blue-waters-fullstack/releases/download/v1.0.0-beta.1/Fjord-Ranger-Setup-1.0.0-beta.1.exe
+https://github.com/RichardD242/blue-waters-fullstack/releases/download/fjord-1.0.0-beta/Fjord-1.0.0-beta-win.zip
 ```
+
+A new release comes from pushing a tag such as `fjord-1.0.1-beta`: `.github/workflows/release.yml` builds
+the app on GitHub and publishes "Fjord 1.0.1 beta" with `Fjord-1.0.1-beta-win.zip`. Then update the link.
 
 Any other address is ignored, so the button never points to something that isn't the real file.
 
