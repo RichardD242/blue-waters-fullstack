@@ -6,6 +6,9 @@ import OfflinePage from "./OfflinePage.tsx";
 import SuggestionsPage from "./SuggestionsPage.tsx";
 import BookmarksPage from "./BookmarksPage.tsx";
 import DownloadsPage from "./DownloadsPage.tsx";
+import OfflineItemPage from "./OfflineItemPage.tsx";
+import PacksPage from "./PacksPage.tsx";
+import PackPage from "./PackPage.tsx";
 import { usePageTheme } from "./usePage.ts";
 
 // fjord://<page>: the same components as before, now as real pages in a tab
@@ -15,6 +18,10 @@ export default function FjordPage({ page }: { page: string }) {
 }
 
 function pageFor(page: string) {
+  // fjord://offline/<id> and fjord://packs/<id>
+  const sub = decodeURIComponent(window.location.pathname.replace(/^\/+|\/+$/g, ""));
+  if (page === "offline" && sub) return <OfflineItemPage id={sub} />;
+  if (page === "packs") return sub ? <PackPage id={sub} /> : <PacksPage />;
   switch (page) {
     case "search":
       return <SearchPage />;
