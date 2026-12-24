@@ -1,0 +1,50 @@
+# Builds the Windows app and publishes it as a GitHub release when a version tag is pushed.
+#   tag fjord-1.0.0-beta  ->  release "Fjord 1.0.0 beta" with Fjord-1.0.0-beta-win.zip
+# The build runs on GitHub's Windows machine from exactly the tagged code. It is not code-signed yet.
+name: release
+
+on:
+  push:
+    tags: ["fjord-*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: package the app as a zip
+        run: npx electron-builder --win zip --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: name the zip after the release
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#fjord-}"
+          zip=$(ls release/*-win.zip)
+          mv "$zip" "release/Fjord-${version}-win.zip"
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - name: publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Fjord ${VERSION//-/ }"
+          prerelease=""
+          case "$VERSION" in *beta*|*alpha*|*rc*) prerelease="--prerelease" ;; esac
+          cat > notes.md <<'EOF'
+          Windows build of Fjord Ranger.
+
+          Unzip the folder and start **Fjord Ranger.exe**. Nothing needs to be installed, and it runs without accounts, keys or servers.
+
+          This beta isn't code-signed yet, so Windows may warn before it opens (SmartScreen: "More info" → "Run anyway"). On PCs with Smart App Control turned on, Windows may block it entirely.
+          EOF
+          gh release create "$GITHUB_REF_NAME" "release/Fjord-${VERSION}-win.zip" --title "$title" --notes-file notes.md $prerelease
