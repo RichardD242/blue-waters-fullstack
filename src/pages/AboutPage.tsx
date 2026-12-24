@@ -17,7 +17,7 @@ export default function AboutPage() {
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 bg-white px-4 py-10 dark:bg-slate-900">
-      <div className="relative aspect-[3/2] w-full max-w-5xl overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800" style={{ maxHeight: "74vh" }}>
+      <div className="relative aspect-video w-full max-w-6xl overflow-hidden rounded-2xl bg-slate-100 dark:bg-slate-800" style={{ maxHeight: "74vh" }}>
         {photo !== "missing" && (
           <img
             src={PHOTO}
