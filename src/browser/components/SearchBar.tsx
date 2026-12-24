@@ -11,18 +11,26 @@ interface SearchBarProps {
 export default function SearchBar({ placeholder = "search something" }: SearchBarProps) {
   const [value, setValue] = useState("");
   const box = useSuggestionBox({ input: value });
-  // the list fits the space between the field and the bottom of the page, and scrolls
-  const [room, setRoom] = useState(320);
+  // the list fits into the window: below the field when it fits there (or there's more room below),
+  // otherwise above it. it never grows past the window, so the page itself never scrolls
+  const [place, setPlace] = useState<{ placement: "below" | "above"; room: number }>({ placement: "below", room: 320 });
+  const ROW = 50; // one suggestion row on the home page
+  const GAP = 16;
   useLayoutEffect(() => {
     if (!box.visible) return;
     const measure = () => {
       const rect = box.containerRef.current?.getBoundingClientRect();
-      if (rect) setRoom(Math.max(120, window.innerHeight - rect.bottom - 24));
+      if (!rect) return;
+      const needed = box.items.length * ROW + 10;
+      const below = Math.max(0, Math.floor(window.innerHeight - rect.bottom - GAP));
+      const above = Math.max(0, Math.floor(rect.top - GAP));
+      const next = below >= Math.min(needed, 3 * ROW) || below >= above ? { placement: "below" as const, room: below } : { placement: "above" as const, room: above };
+      setPlace((current) => (current.placement === next.placement && current.room === next.room ? current : next));
     };
     measure();
     window.addEventListener("resize", measure);
     return () => window.removeEventListener("resize", measure);
-  }, [box.visible]);
+  }, [box.visible, box.items.length]);
 
   return (
     <div ref={box.containerRef} className="relative w-full max-w-3xl">
@@ -47,7 +55,15 @@ export default function SearchBar({ placeholder = "search something" }: SearchBa
         </div>
       </form>
       {box.visible && (
-        <SuggestionList items={box.items} highlighted={box.highlighted} onPick={box.pick} onHover={box.setHighlighted} large maxHeight={room} />
+        <SuggestionList
+          items={box.items}
+          highlighted={box.highlighted}
+          onPick={box.pick}
+          onHover={box.setHighlighted}
+          large
+          maxHeight={place.room}
+          placement={place.placement}
+        />
       )}
     </div>
   );

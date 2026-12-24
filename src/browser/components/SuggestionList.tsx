@@ -12,6 +12,8 @@ interface SuggestionListProps {
   scroll?: boolean;
   /** inline lists (the home page): fit into this many pixels and scroll */
   maxHeight?: number;
+  /** inline lists: open above the field when there's more room there */
+  placement?: "below" | "above";
 }
 
 const ICONS = {
@@ -25,21 +27,27 @@ const ICONS = {
   saved: WifiOff,
 } as const;
 
-export default function SuggestionList({ items, highlighted, onPick, onHover, large = false, scroll = false, maxHeight }: SuggestionListProps) {
+export default function SuggestionList({ items, highlighted, onPick, onHover, large = false, scroll = false, maxHeight, placement = "below" }: SuggestionListProps) {
   const row = large ? "px-5 py-3 text-base" : "px-4 py-2.5 text-sm";
   const list = useRef<HTMLUListElement>(null);
 
-  // arrow keys: keep the highlighted row visible
+  // arrow keys: keep the highlighted row visible by scrolling the list only (never the page around it)
   useEffect(() => {
-    list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+    const box = list.current;
+    const rowEl = box?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!box || !rowEl) return;
+    const top = rowEl.offsetTop;
+    const bottom = top + rowEl.offsetHeight;
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
   }, [highlighted]);
 
   return (
     <ul
       ref={list}
       role="listbox"
-      style={scroll ? { maxHeight: "calc(100vh - 32px)" } : maxHeight ? { maxHeight } : undefined}
-      className={`absolute left-0 right-0 top-full z-20 mt-2 overscroll-contain rounded-2xl border border-slate-200 bg-white text-left shadow-lg dark:border-slate-700 dark:bg-slate-800 ${scroll || maxHeight ? "overflow-y-auto" : "overflow-hidden"}`}
+      style={scroll ? { maxHeight: "calc(100vh - 32px)" } : maxHeight !== undefined ? { maxHeight } : undefined}
+      className={`absolute left-0 right-0 z-20 overscroll-contain rounded-2xl border border-slate-200 bg-white text-left shadow-lg dark:border-slate-700 dark:bg-slate-800 ${placement === "above" ? "bottom-full mb-2" : "top-full mt-2"} ${scroll || maxHeight !== undefined ? "overflow-y-auto" : "overflow-hidden"}`}
     >
       {items.map((suggestion, index) => {
         const Icon = ICONS[suggestion.type] ?? Search;

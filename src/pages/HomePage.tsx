@@ -24,7 +24,7 @@ export default function HomePage({ settings = false }: { settings?: boolean }) {
   // offroad: open a trip pack right from the home page
   const below =
     mode === "offroad" ? (
-      <div className="-mt-6 flex w-full max-w-3xl flex-col items-center gap-2">
+      <div className="flex w-full max-w-3xl flex-col items-center gap-2" style={{ marginTop: "calc(2rem - var(--home-gap, 3.5rem))" }}>
         {packs && packs.length > 0 ? (
           <ul className="flex w-full flex-wrap justify-center gap-x-6 gap-y-1">
             {packs.slice(0, 4).map((pack) => (
