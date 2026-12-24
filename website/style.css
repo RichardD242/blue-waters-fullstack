@@ -80,7 +80,7 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: calc(clamp(3.5rem, 14vh, 9rem) + env(safe-area-inset-top, 0px)) var(--gutter) 0;
+  padding: calc(clamp(1.5rem, 7vh, 5rem) + env(safe-area-inset-top, 0px)) var(--gutter) 0;
   gap: clamp(1.75rem, 5vh, 3rem);
 }
 
@@ -89,17 +89,32 @@ body {
   margin: 0;
   font-family: "PT Serif", Georgia, "Times New Roman", serif;
   font-weight: 400;
-  font-size: clamp(2.5rem, 15vw, 7.25rem); /* 116 px from tablets up, as large as fits on phones */
-  line-height: 1;
-  letter-spacing: -0.05em;
-  /* the negative tracking is applied after each letter: keep the line optically centred */
-  padding-left: 0.05em;
+  /* the name fills the sky: about the full width, and never taller than the sky on short screens */
+  font-size: min(19.5vw, 33vh);
+  line-height: 0.9;
+  letter-spacing: -0.075em;
+  /* the tracking also pulls in after the last letter: give that back so the name stays centred */
+  padding-right: 0.075em;
   color: var(--ink);
   text-align: center;
   white-space: nowrap;
   font-kerning: normal;
   text-rendering: optimizeLegibility;
   animation: appear 1.2s var(--ease) 0.5s both;
+}
+
+/* tight, but no two letters ever touch: these pairs keep a sliver of space
+   (measured from pt serif's outlines: R-a, a-n and n-g are the closest) */
+.k-ra {
+  letter-spacing: -0.073em;
+}
+
+.k-an {
+  letter-spacing: -0.043em;
+}
+
+.k-ng {
+  letter-spacing: -0.068em;
 }
 
 /* ---------- download beta ---------- */
@@ -170,7 +185,7 @@ body {
   }
 
   .stage {
-    padding-top: calc(clamp(3rem, 12vh, 6rem) + env(safe-area-inset-top, 0px));
+    padding-top: calc(clamp(3rem, 14vh, 7rem) + env(safe-area-inset-top, 0px));
   }
 
   .github {
