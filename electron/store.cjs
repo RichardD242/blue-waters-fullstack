@@ -196,15 +196,17 @@ function updateVisitTitle(key, url, title) {
 function mergeVisits(key, incoming) {
   if (key === "military") return 0;
   const byUrl = new Map(getVisits(key).map((v) => [v.url, v]));
-  let added = 0;
+  const fresh = new Set();
   for (const v of incoming) {
     if (!/^https?:\/\//i.test(v.url)) continue;
     const known = byUrl.get(v.url);
-    if (!known) added++;
+    if (!known) fresh.add(v.url);
     if (!known || (v.time || 0) > (known.time || 0)) byUrl.set(v.url, { url: v.url, title: v.title || known?.title || "", time: v.time || known?.time || 0 });
   }
-  writeData(key, "visits", [...byUrl.values()].sort((x, y) => (y.time || 0) - (x.time || 0)).slice(0, MAX_VISITS));
-  return added;
+  const kept = [...byUrl.values()].sort((x, y) => (y.time || 0) - (x.time || 0)).slice(0, MAX_VISITS);
+  writeData(key, "visits", kept);
+  // what really stayed: new addresses that made it into the (limited) history
+  return kept.filter((v) => fresh.has(v.url)).length;
 }
 
 function removeVisit(key, url) {

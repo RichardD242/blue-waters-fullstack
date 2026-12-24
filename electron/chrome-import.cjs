@@ -97,32 +97,69 @@ function readBookmarks(dir) {
   return out;
 }
 
-/** [{ url, title, time }] newest first, from a temporary copy of chrome's history database */
+// chrome keeps recent changes in History-wal (or, in older versions, History-journal) until it
+// checkpoints them into History. a snapshot copies all of them together and only counts if none of
+// them changed while copying; sqlite then applies the committed changes to the copy.
+const HISTORY_FILES = ["History", "History-wal", "History-journal"];
+const SNAPSHOT_TRIES = 4;
+
+const fileState = (dir) =>
+  HISTORY_FILES.map((name) => {
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      return `${name}:${st.size}:${st.mtimeMs}`;
+    } catch {
+      return `${name}:-`;
+    }
+  }).join("|");
+
+function snapshot(dir, into) {
+  for (let attempt = 0; attempt < SNAPSHOT_TRIES; attempt++) {
+    const before = fileState(dir);
+    for (const name of HISTORY_FILES) fs.rmSync(path.join(into, name), { force: true });
+    for (const name of HISTORY_FILES) {
+      const from = path.join(dir, name);
+      if (fs.existsSync(from)) fs.copyFileSync(from, path.join(into, name));
+    }
+    if (fileState(dir) === before) return true;
+  }
+  return false; // chrome kept writing while we copied
+}
+
+/** [{ url, title, time }] newest first, from a consistent snapshot of chrome's history (never chrome's own files) */
 function readHistory(dir) {
   const { DatabaseSync } = require("node:sqlite");
   const tmp = path.join(app.getPath("temp"), `fjord-chrome-history-${randomUUID()}`);
+  fs.mkdirSync(tmp, { recursive: true });
   try {
-    fs.copyFileSync(path.join(dir, "History"), tmp);
-  } catch (error) {
-    const busy = ["EBUSY", "EPERM", "EACCES"].includes(error?.code);
-    throw new Error(busy ? "chrome's history is in use. close chrome and try again" : "chrome's history couldn't be read");
-  }
-  try {
-    const db = new DatabaseSync(tmp, { readOnly: true });
+    let stable;
     try {
-      return db
-        .prepare("SELECT url, title, CAST(last_visit_time AS TEXT) AS t FROM urls WHERE hidden = 0 ORDER BY last_visit_time DESC LIMIT ?")
-        .all(MAX_HISTORY)
-        .filter((r) => /^https?:\/\//i.test(r.url))
-        .map((r) => ({ url: String(r.url).slice(0, 2000), title: String(r.title ?? "").slice(0, 300), time: chromeTime(r.t) }));
-    } finally {
-      db.close();
+      stable = snapshot(dir, tmp);
+    } catch (error) {
+      const busy = ["EBUSY", "EPERM", "EACCES"].includes(error?.code);
+      throw new Error(busy ? "chrome's history is in use. close chrome and try again" : "chrome's history couldn't be read");
     }
-  } catch {
-    throw new Error("chrome's history couldn't be read");
+    if (!stable) throw new Error("chrome is busy writing its history. close chrome and try again");
+    let db;
+    try {
+      // opened read-write: this is our own copy, and sqlite needs that to apply the copied wal
+      db = new DatabaseSync(path.join(tmp, "History"));
+      const check = db.prepare("PRAGMA quick_check").get();
+      if (Object.values(check ?? {})[0] !== "ok") throw new Error("damaged");
+      return db
+        .prepare(
+          "SELECT url, title, CAST(last_visit_time AS TEXT) AS t FROM urls WHERE hidden = 0 AND (url LIKE 'http://%' OR url LIKE 'https://%') ORDER BY last_visit_time DESC LIMIT ?",
+        )
+        .all(MAX_HISTORY)
+        .map((r) => ({ url: String(r.url).slice(0, 2000), title: String(r.title ?? "").slice(0, 300), time: chromeTime(r.t) }));
+    } catch {
+      throw new Error("chrome's history couldn't be read consistently. close chrome and try again");
+    } finally {
+      db?.close();
+    }
   } finally {
-    fs.rmSync(tmp, { force: true });
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
-module.exports = { profiles, dirFor, readBookmarks, readHistory };
+module.exports = { profiles, dirFor, readBookmarks, readHistory, MAX_HISTORY };

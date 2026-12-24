@@ -719,7 +719,8 @@ handle("chrome:import", ["ui", "fjord"], async (_event, _kind, options) => {
   const key = ENV_KEY[options?.environment];
   if (!dir) return { ok: false, error: "that chrome profile couldn't be found" };
   if (!key) return { ok: false, error: "choose blue waters or white highlands" };
-  const result = { ok: true, bookmarks: 0, history: 0, errors: [] };
+  // null = not imported (not chosen, or it failed); numbers are what was really added
+  const result = { ok: true, bookmarks: null, history: null, historyLimit: chromeImport.MAX_HISTORY, errors: [] };
   if (options.bookmarks) {
     try {
       result.bookmarks = store.importBookmarks(key, chromeImport.readBookmarks(dir)).added;
@@ -734,6 +735,7 @@ handle("chrome:import", ["ui", "fjord"], async (_event, _kind, options) => {
       result.errors.push(error.message);
     }
   }
+  if (result.bookmarks === null && result.history === null) return { ok: false, error: result.errors.join(". ") || "nothing was imported" };
   // imported pages show up in search and suggestions right away
   hybrid.reindex(key, "all");
   broadcastData("bookmarks");

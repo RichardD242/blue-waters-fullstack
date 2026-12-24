@@ -13,6 +13,8 @@ interface ChromeImportProps {
 const ENV_ORDER: EnvironmentId[] = ["blue-waters", "white-highlands"];
 
 // bookmarks and history from google chrome, read-only. nothing else is ever read.
+// history keeps the most recent pages only (the same limit as fjord ranger's own history)
+const HISTORY_LIMIT = 5000;
 export default function ChromeImport({ defaultEnvironment, onDone, compact = false }: ChromeImportProps) {
   const bridge = window.electron?.chrome;
   const [profiles, setProfiles] = useState<ChromeProfile[] | null>(null);
@@ -48,10 +50,12 @@ export default function ChromeImport({ defaultEnvironment, onDone, compact = fal
       setResult(r.error);
       return;
     }
+    // only what really happened: counts of new items, failures named separately
     const parts = [];
-    if (bookmarks) parts.push(r.bookmarks === 1 ? "1 bookmark" : `${r.bookmarks} bookmarks`);
-    if (history) parts.push(r.history === 1 ? "1 page from your history" : `${r.history} pages from your history`);
-    setResult([`added ${parts.join(" and ")} to ${ENVIRONMENTS[environment].name}`, ...r.errors].join(". "));
+    if (typeof r.bookmarks === "number") parts.push(r.bookmarks === 1 ? "1 new bookmark" : `${r.bookmarks} new bookmarks`);
+    if (typeof r.history === "number") parts.push(r.history === 1 ? "1 new page in your history" : `${r.history} new pages in your history`);
+    const summary = parts.length ? `${ENVIRONMENTS[environment].name}: ${parts.join(" and ")}` : "";
+    setResult([summary, ...r.errors].filter(Boolean).join(". "));
     onDone?.(true);
   }
 
@@ -110,7 +114,8 @@ export default function ChromeImport({ defaultEnvironment, onDone, compact = fal
       </button>
       {result && <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{result}</p>}
       <p className={`max-w-md text-xs text-slate-400 dark:text-slate-500 ${compact ? "text-right" : "text-center"}`}>
-        only bookmarks and history are read, chrome itself isn't changed. passwords, cookies and payment details are never imported.
+        only bookmarks and history are read, chrome itself isn't changed. history brings the {HISTORY_LIMIT.toLocaleString()} most recent pages. passwords, cookies and
+        payment details are never imported.
       </p>
     </div>
   );

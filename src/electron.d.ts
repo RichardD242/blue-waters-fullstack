@@ -168,7 +168,7 @@ export interface ElectronBridge {
   chrome?: {
     profiles: () => Promise<ChromeProfile[]>;
     importData: (options: { profile: string; environment: "blue-waters" | "white-highlands"; bookmarks: boolean; history: boolean }) => Promise<
-      { ok: true; bookmarks: number; history: number; errors: string[] } | { ok: false; error: string }
+      { ok: true; bookmarks: number | null; history: number | null; historyLimit?: number; errors: string[] } | { ok: false; error: string }
     >;
   };
   /** clear the current environment's history, cookies and site data, or site permissions */
