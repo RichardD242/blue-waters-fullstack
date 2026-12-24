@@ -41,12 +41,13 @@ export interface Suggestion {
 /** one result of a search on this device (fjord://search) */
 export interface LocalResult {
   id: string;
-  type: "page" | "pdf" | "document" | "note" | "route" | "map" | "image" | "history" | "visit" | "bookmark";
+  type: "page" | "pdf" | "document" | "note" | "route" | "map" | "image" | "history" | "visit" | "bookmark" | "pack";
   title: string;
   url: string;
   /** text around the match; \u0002 … \u0003 mark the matching words */
   snippet: string;
   itemId?: string;
+  packId?: string;
   query?: string;
   savedAt?: number;
   size?: number;
@@ -87,6 +88,24 @@ export interface RouteData {
   km: number;
   bounds: [number, number, number, number] | null;
   line: [number, number][];
+}
+
+export interface TripPack {
+  id: string;
+  name: string;
+  cover: string | null;
+  notes: string;
+  checklist: { id: string; text: string; done: boolean }[];
+  items: string[];
+  sample: boolean;
+  createdAt: string;
+  updatedAt: string;
+  resources: LibraryItem[];
+  size: number;
+  /** based on the files really on this computer */
+  readiness: "empty" | "ready" | "partial";
+  available: number;
+  total: number;
 }
 
 export interface DownloadItem {

@@ -10,6 +10,7 @@ const fs = require("node:fs");
 const hybrid = require("./search/hybrid.cjs");
 const searchSettings = require("./settings.cjs");
 const library = require("./library.cjs");
+const packs = require("./packs.cjs");
 const localIndex = require("./localindex.cjs");
 const downloads = require("./downloads.cjs");
 const bookmarksIo = require("./bookmarks-io.cjs");
@@ -268,6 +269,7 @@ handle("app:clear-all", ["ui", "fjord"], async () => {
   tabs?.unload();
   for (const name of [...Object.values(PARTITIONS), "private"]) await clearSession(name).catch(() => {});
   library.clearAll();
+  packs.clearAll();
   store.clearAll();
   hybrid.rebuildAll();
   win?.webContents.reload();
@@ -298,9 +300,11 @@ listen("tabs:reload", ["ui"], () => tabs?.reload());
 listen("tabs:stop", ["ui"], () => tabs?.stop());
 listen("tabs:bounds", ["ui"], (_event, rect) => tabs?.setBounds(rect));
 listen("tabs:reopen", ["ui"], () => tabs?.reopenClosed());
-handle("tabs:save-offline", ["ui"], async () => {
+handle("tabs:save-offline", ["ui"], async (_event, _kind, packId) => {
   const wc = tabs?.active?.view?.webContents;
-  return library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
+  const result = await library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
+  if (result.ok && typeof packId === "string") packs.addItems(packId, [result.item.id]);
+  return result;
 });
 
 // suggestion overlay: shown by the window, clicked in the overlay
@@ -402,9 +406,44 @@ handle("search-settings:set", ["fjord"], (_event, _kind, patch) => searchSetting
 
 // ---------- the offline library ----------
 
-library.setOnChange(() => {
+library.setOnChange((item, removed) => {
+  if (removed && item) packs.forgetItem(item.id);
   hybrid.reindexLibrary();
   broadcastData("library");
+});
+packs.setOnChange(() => {
+  hybrid.reindexLibrary();
+  broadcastData("packs");
+});
+
+/** search inside the library only (the library page's search field) */
+handle("library:search", ["fjord"], (_event, _kind, query) => {
+  try {
+    return localIndex.search(String(query ?? ""), ["library"], ["resource"]).map((r) => ({ itemId: r.meta?.itemId, snippet: r.snippet }));
+  } catch {
+    return [];
+  }
+});
+
+/** save a fresh copy of a page from its original address (only when online, in a hidden window) */
+handle("library:refresh", ["fjord"], async (_event, _kind, id) => {
+  const item = library.get(String(id));
+  if (!item || !isWebUrl(item.sourceUrl)) return { ok: false, error: "this item has no web address to update from" };
+  if (!net.isOnline()) return { ok: false, error: "you're offline" };
+  if (item.kind === "pdf") return library.savePdf(item.sourceUrl, session.fromPartition(PARTITIONS[dataKey()] ?? "private"), item.title);
+  const hidden = new BrowserWindow({
+    show: false,
+    webPreferences: { partition: PARTITIONS[dataKey()] ?? "private", sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  try {
+    await hidden.loadURL(item.sourceUrl);
+    await new Promise((r) => setTimeout(r, 1500)); // let late content settle
+    return await library.savePage(hidden.webContents);
+  } catch {
+    return { ok: false, error: "the page couldn't be loaded" };
+  } finally {
+    hidden.destroy();
+  }
 });
 
 /** viewers for things chromium can't show by itself live at fjord://offline/<id> */
@@ -441,6 +480,43 @@ handle("library:route", ["fjord"], (_event, _kind, id) => {
   const points = [...text.matchAll(/<(?:trkpt|rtept)\b[^>]*lat="([-\d.]+)"[^>]*lon="([-\d.]+)"/gi)].map((m) => [Number(m[1]), Number(m[2])]);
   const step = Math.max(1, Math.ceil(points.length / 4000));
   return { ...info, line: points.filter((_p, i) => i % step === 0) };
+});
+
+// ---------- trip packs ----------
+
+handle("packs:list", ["ui", "fjord"], () => packs.list());
+handle("packs:get", ["fjord"], (_event, _kind, id) => packs.get(String(id)));
+handle("packs:create", ["fjord"], (_event, _kind, info) => packs.create(info ?? {}));
+handle("packs:update", ["fjord"], (_event, _kind, id, patch) => packs.update(String(id), patch ?? {}));
+handle("packs:duplicate", ["fjord"], (_event, _kind, id) => packs.duplicate(String(id)));
+handle("packs:remove", ["fjord"], (_event, _kind, id) => packs.remove(String(id)));
+handle("packs:add-items", ["fjord"], (_event, _kind, id, itemIds) => packs.addItems(String(id), Array.isArray(itemIds) ? itemIds.map(String) : []));
+handle("packs:remove-item", ["fjord"], (_event, _kind, id, itemId) => packs.removeItem(String(id), String(itemId)));
+handle("packs:checklist", ["fjord"], (_event, _kind, id, checklist) => packs.setChecklist(String(id), checklist));
+handle("packs:sample", ["fjord"], () => packs.createSample());
+handle("packs:add-files", ["fjord"], async (_event, _kind, id) => {
+  const picked = await dialog.showOpenDialog(win, {
+    title: "add files to this pack",
+    properties: ["openFile", "multiSelections"],
+    filters: [{ name: "supported files", extensions: library.IMPORT_EXTENSIONS }],
+  });
+  if (picked.canceled) return null;
+  const result = await library.importFiles(picked.filePaths);
+  packs.addItems(String(id), result.added.map((i) => i.id));
+  return result;
+});
+handle("packs:export", ["fjord"], async (_event, _kind, id) => {
+  const pack = packs.get(String(id));
+  if (!pack) return { ok: false, error: "pack not found" };
+  const safeName = pack.name.replace(/[^a-z0-9äöüß \-_]/gi, "").trim() || "trip";
+  const picked = await dialog.showSaveDialog(win, { title: "share trip pack", defaultPath: `${safeName}.fjordpack`, filters: [{ name: "trip pack", extensions: ["fjordpack"] }] });
+  if (picked.canceled || !picked.filePath) return null;
+  return packs.exportTo(pack.id, picked.filePath);
+});
+handle("packs:import", ["fjord"], async () => {
+  const picked = await dialog.showOpenDialog(win, { title: "open a trip pack", properties: ["openFile"], filters: [{ name: "trip pack", extensions: ["fjordpack"] }] });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  return packs.importFrom(picked.filePaths[0]).catch(() => ({ ok: false, error: "this pack couldn't be opened" }));
 });
 
 // ---------- history (searches + pages visited) ----------

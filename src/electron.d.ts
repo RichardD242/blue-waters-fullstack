@@ -1,4 +1,4 @@
-import type { Bookmark, DownloadItem, LibraryItem, LocalSearchResponse, RouteData, Suggestion, TabState } from "./browser/types.ts";
+import type { Bookmark, DownloadItem, LibraryItem, LocalSearchResponse, RouteData, Suggestion, TabState, TripPack } from "./browser/types.ts";
 import type { EnvironmentId } from "./fjordranger/environments.ts";
 import type { Mode } from "./fjordranger/modes.ts";
 
@@ -82,7 +82,7 @@ export interface ElectronBridge {
     reload: () => void;
     stop: () => void;
     setBounds: (rect: { x: number; y: number; width: number; height: number }) => void;
-    saveOffline: () => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
+    saveOffline: (packId?: string | null) => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
     reopen: () => void;
     onState: (callback: (snapshot: TabsSnapshot) => void) => Unsubscribe;
   };
@@ -126,6 +126,8 @@ export interface ElectronBridge {
     createNote: (note: { title: string; body: string }) => Promise<LibraryItem>;
     importFiles: () => Promise<{ added: LibraryItem[]; failed: { file: string; error: string }[] }>;
     route: (id: string) => Promise<RouteData | null>;
+    search: (query: string) => Promise<{ itemId: string; snippet: string }[]>;
+    refresh: (id: string) => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
   history: {
@@ -142,6 +144,23 @@ export interface ElectronBridge {
     update?: (url: string, patch: { title?: string; folder?: string }) => Promise<Bookmark[]>;
     importFile?: () => Promise<{ added: number; error?: string } | null>;
     exportFile?: () => Promise<boolean>;
+    onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
+  };
+  /** trip packs (the window only lists them, for "save to pack") */
+  packs?: {
+    list: () => Promise<TripPack[]>;
+    get?: (id: string) => Promise<TripPack | null>;
+    create?: (info: { name?: string }) => Promise<TripPack>;
+    update?: (id: string, patch: { name?: string; notes?: string; cover?: string | null }) => Promise<TripPack | null>;
+    duplicate?: (id: string) => Promise<TripPack | null>;
+    remove?: (id: string) => Promise<boolean>;
+    addItems?: (id: string, itemIds: string[]) => Promise<TripPack | null>;
+    removeItem?: (id: string, itemId: string) => Promise<TripPack | null>;
+    setChecklist?: (id: string, checklist: { id?: string; text: string; done: boolean }[]) => Promise<TripPack | null>;
+    addFiles?: (id: string) => Promise<{ added: LibraryItem[]; failed: { file: string; error: string }[] } | null>;
+    exportFile?: (id: string) => Promise<{ ok: true; size: number; resources: number } | { ok: false; error: string } | null>;
+    importFile?: () => Promise<{ ok: true; pack: TripPack; skipped: number } | { ok: false; error: string } | null>;
+    createSample?: () => Promise<TripPack | null>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
   downloads?: {

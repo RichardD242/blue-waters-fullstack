@@ -21,6 +21,7 @@ const KIND_LABEL: Record<LocalResult["type"], string> = {
   history: "past search",
   visit: "visited page",
   bookmark: "bookmark",
+  pack: "trip pack",
 };
 
 function host(url: string): string {

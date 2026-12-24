@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld("electron", {
     reload: () => ipcRenderer.send("tabs:reload"),
     stop: () => ipcRenderer.send("tabs:stop"),
     setBounds: (rect) => ipcRenderer.send("tabs:bounds", rect),
-    saveOffline: () => ipcRenderer.invoke("tabs:save-offline"),
+    saveOffline: (packId) => ipcRenderer.invoke("tabs:save-offline", packId ?? null),
     reopen: () => ipcRenderer.send("tabs:reopen"),
     onState: on("tabs:state"),
   },
@@ -54,6 +54,10 @@ contextBridge.exposeInMainWorld("electron", {
   bookmarks: {
     get: () => ipcRenderer.invoke("bookmarks:get"),
     toggle: (bookmark) => ipcRenderer.invoke("bookmarks:toggle", bookmark),
+    onChanged: on("data:changed"),
+  },
+  packs: {
+    list: () => ipcRenderer.invoke("packs:list"),
     onChanged: on("data:changed"),
   },
   downloads: {

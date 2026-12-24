@@ -8,6 +8,7 @@ const providers = require("./providers.cjs");
 const searchSettings = require("../settings.cjs");
 const localIndex = require("../localindex.cjs");
 const library = require("../library.cjs");
+const packs = require("../packs.cjs");
 const store = require("../store.cjs");
 
 const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|suggestions)(?=$|[/?#])/i;
@@ -73,6 +74,7 @@ function reindex(key, what) {
 function reindexLibrary() {
   try {
     localIndex.replaceAll("library", "resource", library.indexDocs());
+    localIndex.replaceAll("library", "pack", packs.indexDocs());
   } catch (error) {
     console.error("fjord index:", error.message);
   }
@@ -117,6 +119,9 @@ function searchLocal(query, key) {
   rowsShown.sort((a, b) => Number(b.kind === "resource") - Number(a.kind === "resource"));
   const results = rowsShown.map((row) => {
     const meta = row.meta ?? {};
+    if (row.kind === "pack") {
+      return { id: row.id, type: "pack", title: row.title, url: "", snippet: row.snippet, packId: meta.packId, savedAt: meta.time, available: true };
+    }
     if (row.kind === "resource") {
       return {
         id: row.id,
@@ -172,7 +177,8 @@ function suggest(text, { key, tabs, mode }) {
   }
   try {
     for (const row of localIndex.search(input, ["library"]).slice(0, 3)) {
-      add({ type: "saved", label: row.title, value: row.meta?.itemId ?? "", detail: "available offline" });
+      if (row.kind === "pack") add({ type: "page", label: row.title, value: `fjord://packs/${row.meta?.packId}`, detail: "trip pack" });
+      else add({ type: "saved", label: row.title, value: row.meta?.itemId ?? "", detail: "available offline" });
     }
   } catch {}
   return items;

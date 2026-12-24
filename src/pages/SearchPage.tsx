@@ -28,7 +28,8 @@ export default function SearchPage() {
   }, [query]);
 
   function open(result: LocalResult) {
-    if (result.itemId) window.electron?.library?.open(result.itemId);
+    if (result.packId) go(`fjord://packs/${result.packId}`);
+    else if (result.itemId) window.electron?.library?.open(result.itemId);
     else if (result.type === "history") dispatchSearch(result.query ?? result.title, "web");
     else if (result.url) go(result.url);
   }

@@ -221,6 +221,26 @@ function readMbtiles(file) {
   }
 }
 
+/** one tile of an mbtiles map (z/x/y in the usual "xyz" scheme; mbtiles stores tms rows) */
+const tileDbs = new Map();
+function readTile(id, z, x, y) {
+  const item = load().find((i) => i.id === id && i.kind === "map");
+  if (!item) return null;
+  let db = tileDbs.get(id);
+  if (!db) {
+    const { DatabaseSync } = require("node:sqlite");
+    db = new DatabaseSync(filePath(item), { readOnly: true });
+    tileDbs.set(id, db);
+  }
+  const row = db.prepare("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?").get(z, x, (1 << z) - 1 - y);
+  return row ? Buffer.from(row.tile_data) : null;
+}
+
+function closeTiles(id) {
+  tileDbs.get(id)?.close();
+  tileDbs.delete(id);
+}
+
 // ---------- adding things ----------
 
 function newItem(fields) {
@@ -273,9 +293,43 @@ async function savePdf(url, session, title) {
   } catch {
     return { ok: false, error: "the pdf couldn't be downloaded" };
   }
-  items = [item, ...items];
+  for (const old of items.filter((i) => i.kind === "pdf" && i.sourceUrl === url)) removeFiles(old);
+  items = [item, ...items.filter((i) => !(i.kind === "pdf" && i.sourceUrl === url))];
   changed(item);
   return { ok: true, item: publicItem(item) };
+}
+
+/** import one file and return the new item (used by trip pack import) */
+async function addFile(source, { title, sourceUrl = "", savedAt } = {}) {
+  const result = await importFiles([source]);
+  const item = result.added[0];
+  if (!item) return null;
+  const stored = items.find((i) => i.id === item.id);
+  if (title) stored.title = String(title).slice(0, 200);
+  if (sourceUrl) stored.sourceUrl = sourceUrl;
+  if (savedAt) stored.savedAt = savedAt;
+  changed(stored);
+  return publicItem(stored);
+}
+
+/** a saved web page (mhtml) that comes from a trip pack file */
+async function addSnapshot(source, { title, sourceUrl = "", savedAt } = {}) {
+  load();
+  const stat = await fsp.stat(source);
+  if (stat.size > MAX_IMPORT_BYTES) return null;
+  const raw = await fsp.readFile(source, "latin1");
+  if (!/^From:|^MIME-Version:|Content-Type:\s*multipart\/related/im.test(raw.slice(0, 2000))) return null; // not an mhtml snapshot
+  const item = newItem({ kind: "page", fileType: "mhtml", title: String(title || sourceUrl || "saved page").slice(0, 200), sourceUrl: String(sourceUrl).slice(0, 2000) });
+  if (savedAt && !Number.isNaN(Date.parse(savedAt))) item.savedAt = savedAt;
+  item.file = `${item.id}.mhtml`;
+  await fsp.mkdir(dir(), { recursive: true });
+  await fsp.copyFile(source, `${filePath(item)}.part`);
+  await fsp.rename(`${filePath(item)}.part`, filePath(item));
+  item.size = stat.size;
+  writeText(item, extractMhtmlText(raw));
+  items = [item, ...items];
+  changed(item);
+  return publicItem(item);
 }
 
 /** copy files the user picked into the library */
@@ -363,6 +417,7 @@ function update(id, patch) {
 }
 
 function removeFiles(item) {
+  closeTiles(item.id);
   const file = filePath(item);
   if (file) fs.rmSync(file, { force: true });
   fs.rmSync(textPath(item), { force: true });
@@ -380,6 +435,7 @@ function remove(id) {
 
 function clearAll() {
   load();
+  for (const id of [...tileDbs.keys()]) closeTiles(id);
   fs.rmSync(dir(), { recursive: true, force: true });
   fs.rmSync(legacyDir(), { recursive: true, force: true });
   items = [];
@@ -432,6 +488,9 @@ module.exports = {
     return item ? filePath(item) : null;
   },
   indexDocs,
+  addFile,
+  addSnapshot,
+  readTile,
   readGpx,
   readMbtiles,
   IMPORT_EXTENSIONS,

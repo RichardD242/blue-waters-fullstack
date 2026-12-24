@@ -33,6 +33,32 @@ function createHandler(devServerUrl) {
     }
     if (!PAGES.includes(url.hostname)) return notFound();
 
+    // pack covers: fjord://offline/image/<library image id> (only images, only for fjord pages)
+    const image = url.hostname === "offline" && url.pathname.match(/^\/image\/([0-9a-f-]{36})$/i);
+    if (image) {
+      if (request.referrer && !request.referrer.startsWith("fjord://")) return notFound();
+      const lib = require("./library.cjs");
+      const item = lib.get(image[1]);
+      const file = item?.kind === "image" ? lib.filePath(item.id) : null;
+      if (!file || !fs.existsSync(file)) return notFound();
+      return net.fetch(pathToFileURL(file).href);
+    }
+
+    // offline map tiles: fjord://offline/tiles/<map id>/<z>/<x>/<y>, read from the user's mbtiles file
+    const tile = url.hostname === "offline" && url.pathname.match(/^\/tiles\/([0-9a-f-]{36})\/(\d{1,2})\/(\d+)\/(\d+)$/i);
+    if (tile) {
+      // only fjord pages may load a user's map tiles, never a website
+      if (request.referrer && !request.referrer.startsWith("fjord://")) return notFound();
+      try {
+        const data = require("./library.cjs").readTile(tile[1], Number(tile[2]), Number(tile[3]), Number(tile[4]));
+        if (!data) return new Response(null, { status: 404 });
+        const png = data[0] === 0x89;
+        return new Response(data, { headers: { "content-type": png ? "image/png" : "image/jpeg", "cache-control": "max-age=3600" } });
+      } catch {
+        return new Response(null, { status: 404 });
+      }
+    }
+
     let pathname;
     try {
       pathname = decodeURIComponent(url.pathname);
@@ -40,9 +66,12 @@ function createHandler(devServerUrl) {
       return notFound();
     }
 
+    // a page (fjord://packs/<id>, fjord://offline/<id>, …) is the app itself; files have an extension
+    const isPage = pathname === "/" || (!/\.[a-z0-9]+$/i.test(pathname) && !/^\/(@|src\/|node_modules\/)/.test(pathname));
+
     if (devServerUrl) {
       // every page is index.html; everything else (/src/…, /@vite/…, /node_modules/…) is a vite module
-      const target = pathname === "/" ? "/" : `${pathname}${url.search}`;
+      const target = isPage ? "/" : `${pathname}${url.search}`;
       try {
         return await net.fetch(new URL(target, devServerUrl).href);
       } catch {
@@ -50,7 +79,7 @@ function createHandler(devServerUrl) {
       }
     }
 
-    const file = pathname === "/" ? path.join(DIST, "index.html") : path.resolve(DIST, `.${pathname}`);
+    const file = isPage ? path.join(DIST, "index.html") : path.resolve(DIST, `.${pathname}`);
     // block path traversal: only files inside dist/
     if (file !== path.join(DIST, "index.html") && !file.startsWith(DIST + path.sep)) return notFound();
     if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return notFound();
