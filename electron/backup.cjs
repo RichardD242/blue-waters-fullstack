@@ -23,7 +23,6 @@ const APP_FIELDS = ["name", "environment", "dark", "askDownload", "importOffered
 const userData = () => app.getPath("userData");
 const libraryDir = () => path.join(userData(), "library");
 const safetyDir = () => path.join(userData(), "before-restore");
-const stagingDir = () => path.join(userData(), "restore-staging");
 
 /** only these names may come out of a backup (no "..", no absolute paths, nothing else) */
 const ALLOWED = new RegExp(
@@ -247,20 +246,82 @@ async function inspect(source) {
 // ---------- restoring ----------
 
 const CURRENT = () => ["app.json", "search-settings.json", "packs.json", ...ENV_KEYS, "library"];
+const KINDS = ["page", "pdf", "document", "note", "route", "map", "image"];
+const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const SAFE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
+
+/** the unpacked backup must make sense before anything on this computer is touched */
+function validateStaged(staging) {
+  const problem = (what) => {
+    throw Object.assign(new Error("invalid"), { detail: what });
+  };
+  const json = (name) => {
+    const file = path.join(staging, name);
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : undefined;
+  };
+  for (const key of ENV_KEYS) {
+    for (const part of ENV_FILES) {
+      const value = json(`${key}/${part}.json`);
+      if (value === undefined) continue;
+      const ok = part === "tabs" ? isObject(value) && Array.isArray(value.tabs) : part === "zoom" || part === "permissions" ? isObject(value) : Array.isArray(value);
+      if (!ok) problem(`${key} ${part}`);
+    }
+  }
+  const settings = json("search-settings.json");
+  if (settings !== undefined && !isObject(settings)) problem("search settings");
+  const appState = json("app.json");
+  if (appState !== undefined && !isObject(appState)) problem("preferences");
+
+  // every library item must be well formed, and its file must really be in the backup
+  const index = json("library/index.json");
+  const ids = new Set();
+  if (index !== undefined) {
+    if (!isObject(index) || !Array.isArray(index.items)) problem("library");
+    for (const item of index.items) {
+      if (!isObject(item) || typeof item.id !== "string" || !SAFE_FILE.test(item.id) || !KINDS.includes(item.kind)) problem("library item");
+      if (ids.has(item.id)) problem("library item");
+      ids.add(item.id);
+      if (item.kind === "note") continue;
+      if (typeof item.file !== "string" || !SAFE_FILE.test(item.file)) problem("library item");
+      if (!fs.existsSync(path.join(staging, "library", item.file))) problem(`missing file for ${item.title || item.id}`);
+    }
+  } else if (fs.existsSync(path.join(staging, "library"))) {
+    problem("library");
+  }
+
+  // trip packs may only point to library items (ones deleted before the backup show as missing, like before)
+  const packs = json("packs.json");
+  if (packs !== undefined) {
+    if (!isObject(packs) || !Array.isArray(packs.packs)) problem("trip packs");
+    for (const pack of packs.packs) {
+      if (!isObject(pack) || typeof pack.id !== "string" || !Array.isArray(pack.items) || !pack.items.every((i) => typeof i === "string")) problem("trip pack");
+      if (pack.cover !== null && pack.cover !== undefined && typeof pack.cover !== "string") problem("trip pack");
+    }
+  }
+}
+
+const exists = (p) => fs.existsSync(p);
 
 /**
- * replaces this computer's data with the backup. the backup is checked and unpacked first; the
- * current data moves to <userData>/before-restore and comes back if anything goes wrong.
+ * replaces this computer's data with the backup.
+ *  1. the backup is unpacked into a staging folder and checked; nothing is touched before that
+ *  2. the current data moves, item by item, into a new safety folder
+ *  3. the restored data moves, item by item, into place
+ * if any step fails, exactly the steps that happened are undone in reverse order. the previous safety
+ * copy (before-restore) is only replaced once a restore has fully succeeded.
  * the caller closes open files first and restarts the app afterwards.
  */
 async function restore(source) {
-  const staging = stagingDir();
-  await fsp.rm(staging, { recursive: true, force: true });
+  const stamp = Date.now();
+  const staging = path.join(userData(), `restore-staging-${stamp}`);
+  const cleanStaging = () => fsp.rm(staging, { recursive: true, force: true }).catch(() => {});
   try {
     const { manifest } = await walk(source, staging);
     if (!manifest) throw new Error("not a backup");
+    validateStaged(staging);
   } catch (error) {
-    await fsp.rm(staging, { recursive: true, force: true });
+    await cleanStaging();
+    if (error?.message === "invalid") return { ok: false, error: `this backup is inconsistent (${error.detail}), nothing was changed` };
     return { ok: false, error: READ_ERRORS[error?.message] ?? "this backup is damaged or incomplete, nothing was changed" };
   }
 
@@ -270,37 +331,74 @@ async function restore(source) {
   const merged = { ...current, ...Object.fromEntries(Object.entries(restored).filter(([k]) => [...APP_FIELDS, "mode"].includes(k))) };
   if (merged.mode === "military") merged.mode = "normal";
   merged.migrated = true;
-  await fsp.writeFile(path.join(staging, "app.json"), JSON.stringify(merged, null, 2));
-
-  const safety = safetyDir();
-  await fsp.rm(safety, { recursive: true, force: true });
-  await fsp.mkdir(safety, { recursive: true });
-  const moved = [];
   try {
+    await fsp.writeFile(path.join(staging, "app.json"), JSON.stringify(merged, null, 2));
+  } catch {
+    await cleanStaging();
+    return { ok: false, error: "the backup couldn't be prepared, nothing was changed" };
+  }
+
+  const safety = path.join(userData(), `before-restore-${stamp}`);
+  const moved = []; // current data now in the safety folder
+  const placed = []; // restored data now in place
+  try {
+    await fsp.mkdir(safety, { recursive: true });
     for (const name of CURRENT()) {
       const from = path.join(userData(), name);
-      if (!fs.existsSync(from)) continue;
+      if (!exists(from)) continue;
       await fsp.rename(from, path.join(safety, name));
       moved.push(name);
     }
     for (const name of await fsp.readdir(staging)) {
+      if (!CURRENT().includes(name)) continue;
       await fsp.rename(path.join(staging, name), path.join(userData(), name));
+      placed.push(name);
     }
   } catch {
-    // put everything back the way it was
-    for (const name of CURRENT()) {
-      if (!moved.includes(name)) await fsp.rm(path.join(userData(), name), { recursive: true, force: true }).catch(() => {});
+    // undo exactly what happened, newest first. nothing that wasn't moved is ever deleted
+    const stuck = [];
+    for (const name of placed.reverse()) {
+      try {
+        await fsp.rename(path.join(userData(), name), path.join(staging, name));
+      } catch {
+        stuck.push(name);
+      }
     }
-    for (const name of moved) {
-      await fsp.rm(path.join(userData(), name), { recursive: true, force: true }).catch(() => {});
-      await fsp.rename(path.join(safety, name), path.join(userData(), name)).catch(() => {});
+    const notBack = [];
+    for (const name of moved.reverse()) {
+      const target = path.join(userData(), name);
+      try {
+        if (exists(target)) throw new Error("occupied"); // a restored item couldn't be taken away
+        await fsp.rename(path.join(safety, name), target);
+      } catch {
+        notBack.push(name);
+      }
     }
-    await fsp.rm(staging, { recursive: true, force: true });
-    return { ok: false, error: "the backup couldn't be put in place (a file may be in use); your data is unchanged" };
+    await cleanStaging();
+    if (notBack.length === 0) {
+      await fsp.rm(safety, { recursive: true, force: true }).catch(() => {});
+      return { ok: false, error: "the backup couldn't be put in place (a file may be in use); your data is unchanged" };
+    }
+    // say exactly where the data is instead of claiming it's all back
+    return {
+      ok: false,
+      error: `the restore failed and ${notBack.join(", ")} couldn't be put back automatically. nothing was deleted: it's in ${safety}. close fjord ranger and move it back into ${userData()}`,
+    };
   }
-  await fsp.rm(staging, { recursive: true, force: true });
+  await cleanStaging();
+
+  // done: this safety copy replaces the previous one
+  let kept = safety;
+  try {
+    const previous = safetyDir();
+    if (exists(previous)) await fsp.rm(previous, { recursive: true, force: true });
+    await fsp.rename(safety, previous);
+    kept = previous;
+  } catch {
+    // the older copy stays as well; the new one keeps its dated name
+  }
   // the search index is rebuilt from the restored data on the next start
-  return { ok: true, safety };
+  return { ok: true, safety: kept };
 }
 
 module.exports = { create, inspect, restore, FORMAT };
