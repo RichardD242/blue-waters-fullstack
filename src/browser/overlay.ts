@@ -3,7 +3,7 @@
 // Only one owner at a time; clicks and hovers go back to whoever opened it.
 import type { SuggestionOverlayData } from "../electron.d.ts";
 
-type Owner = "address" | "menu";
+type Owner = "address" | "menu" | "save";
 let owner: Owner | null = null;
 const pickHandlers = new Map<Owner, (index: number) => void>();
 const hoverHandlers = new Map<Owner, (index: number) => void>();

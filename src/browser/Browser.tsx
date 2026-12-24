@@ -22,7 +22,7 @@ import { addressFor } from "./utils/fjordUrl.ts";
 import { describeLoadError } from "./utils/pageErrors.ts";
 import { onOverlay, overlayAvailable, showOverlay, hideOverlay } from "./overlay.ts";
 import type { BrowserTheme } from "./theme.ts";
-import type { Bookmark, DownloadItem } from "./types.ts";
+import type { Bookmark, DownloadItem, TripPack } from "./types.ts";
 import type { OverlayMenuItem, TabsSnapshot } from "../electron.d.ts";
 import { useDarkMode } from "../fjordranger/hooks/useDarkMode.ts";
 import { useEnvironment } from "../fjordranger/hooks/useEnvironment.ts";
@@ -64,6 +64,9 @@ export default function Browser({ theme, mode }: BrowserProps) {
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [packs, setPacks] = useState<TripPack[]>([]);
+  const [saveMenuOpen, setSaveMenuOpen] = useState(false);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const pageArea = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
 
@@ -90,6 +93,15 @@ export default function Browser({ theme, mode }: BrowserProps) {
     d.get().then(setDownloads);
     return d.onChanged(setDownloads);
   }, []);
+
+  // trip packs, for "save to pack" (offroad)
+  useEffect(() => {
+    const p = window.electron?.packs;
+    if (!p || !offroad) return;
+    const load = () => p.list().then(setPacks);
+    load();
+    return p.onChanged((change) => change.kind === "packs" && load());
+  }, [offroad]);
 
   // tell the main process where the page goes
   useLayoutEffect(() => {
@@ -124,10 +136,10 @@ export default function Browser({ theme, mode }: BrowserProps) {
     api?.navigate(url);
   }
 
-  async function savePageOffline() {
+  async function savePageOffline(packId?: string) {
     if (!api) return;
     setSaveState("saving");
-    const result = await api.saveOffline();
+    const result = await api.saveOffline(packId);
     setSaveState(result.ok ? "saved" : "failed");
     setSaveError(result.ok ? "" : result.error);
   }
@@ -151,6 +163,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
     { item: { label: "history" }, run: () => go("fjord://history") },
     { item: { label: "downloads" }, run: () => go("fjord://downloads") },
     { item: { label: "offline library" }, run: () => go("fjord://offline") },
+    { item: { label: "trip packs" }, run: () => go("fjord://packs") },
     { item: { label: "reopen closed tab", disabled: !snapshot.canReopen }, run: () => api?.reopen() },
     { item: { label: "settings" }, run: () => go("fjord://settings") },
   ];
@@ -199,6 +212,50 @@ export default function Browser({ theme, mode }: BrowserProps) {
       window.removeEventListener("mousedown", close);
     };
   }, [menuOpen]);
+
+  // offroad: with packs, the save button asks where to save
+  const saveMenu = [{ label: "save page to the library" }, ...packs.map((p, i) => ({ label: `save to ${p.name}`, section: i === 0 ? "trip packs" : undefined }))];
+  const saveMenuRef = useRef({ packs, saveMenu });
+  saveMenuRef.current = { packs, saveMenu };
+  useEffect(() => {
+    if (!overlayAvailable()) return;
+    return onOverlay("save", {
+      pick: (index) => {
+        setSaveMenuOpen(false);
+        hideOverlay("save");
+        savePageOffline(index === 0 ? undefined : saveMenuRef.current.packs[index - 1]?.id);
+      },
+      dismiss: () => setSaveMenuOpen(false),
+    });
+  }, []);
+  const saveMenuKey = JSON.stringify([saveMenuOpen, saveMenu, themeClass, dark]);
+  useEffect(() => {
+    if (!saveMenuOpen) {
+      hideOverlay("save");
+      return;
+    }
+    const rect = saveButton.current?.getBoundingClientRect();
+    if (!rect) return;
+    showOverlay(
+      "save",
+      { kind: "menu", menu: saveMenu, items: [], highlighted: -1, themeClass, dark: dark || theme.forceDark },
+      { x: rect.right - MENU_WIDTH - 12, y: rect.bottom, width: MENU_WIDTH + 24 },
+    );
+  }, [saveMenuKey]);
+  useEffect(() => {
+    if (!saveMenuOpen) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+      if (event.target instanceof Node && saveButton.current?.contains(event.target)) return;
+      setSaveMenuOpen(false);
+    };
+    window.addEventListener("keydown", close);
+    window.addEventListener("mousedown", close);
+    return () => {
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("mousedown", close);
+    };
+  }, [saveMenuOpen]);
 
   const MenuIcon = military ? EyeOff : offroad ? WifiOff : null;
 
@@ -268,8 +325,10 @@ export default function Browser({ theme, mode }: BrowserProps) {
           )}
           {offroad && (
             <button
+              ref={saveButton}
               type="button"
-              onClick={savePageOffline}
+              onClick={() => (packs.length > 0 ? setSaveMenuOpen((open) => !open) : savePageOffline())}
+              aria-haspopup={packs.length > 0 ? "menu" : undefined}
               disabled={!webPage || saveState === "saving"}
               aria-label="save page offline"
               title={saveState === "failed" ? saveError || "couldn't save this page" : saveState === "saved" ? "saved to the offline library" : "save page"}

@@ -18,6 +18,8 @@ interface HomeViewProps {
   onClearName: () => void;
   /** fjord://settings opens the settings window right away */
   settingsOpen?: boolean;
+  /** shown under the search field (offroad mode: the trip packs) */
+  below?: React.ReactNode;
 }
 
 const GITHUB_URL = "https://github.com/RichardD242/fjordranger";
@@ -34,6 +36,7 @@ export default function HomeView({
   onChangeEnvironment,
   onClearName,
   settingsOpen = false,
+  below,
 }: HomeViewProps) {
   function focusSearch() {
     document.getElementById("search-input")?.focus();
@@ -89,6 +92,7 @@ export default function HomeView({
       </div>
       {theme.tagline && <p className="-mt-10 text-lg text-slate-400 dark:text-slate-500">{theme.tagline}</p>}
       <SearchBar placeholder={mode === "offroad" ? "search saved pages and the web" : "search something"} />
+      {below}
     </main>
   );
 }
