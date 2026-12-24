@@ -27,8 +27,14 @@
 - [x] **real browser architecture**: the main process owns the tabs (WebContentsView), fjord:// pages, two preloads, sessions per environment, session restore, keyboard shortcuts
 - [x] app data moved from localStorage to the main process (with a one-time migration)
 
+- [x] **fjord hybrid search**, local index, browser menu, bookmarks, downloads, error screens
+- [x] **offline library** and **trip packs** with .fjordpack sharing
+
 ## later / needs a decision
 
-- [x] **search that can't get blocked**: results now come as json from your own searxng server or the brave search api (settings → search)
-- [ ] **offline maps**: openstreetmap's tile servers don't allow bulk downloading for offline use. options: import offline map files (mbtiles / gpx), or a map provider whose terms allow offline downloads
+- [x] **search that can't get blocked**: web search uses the search engine's own page (google, brave search, duckduckgo, custom); fjord ranger's own local search uses an sqlite fts5 index. no docker, no keys
+- [x] **offline maps**: gpx routes and user-provided mbtiles maps, fully local, no tile downloads
 - [ ] rename the github repo to `fjordranger` (then update the local remote)
+- [ ] text inside pdfs isn't searchable yet (pdfs are found by title and source); needs a pdf text extractor
+- [ ] vector map files (pbf mbtiles) aren't drawn, only raster (png / jpg) tiles
+- [ ] code signing for the installers

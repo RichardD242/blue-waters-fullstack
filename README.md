@@ -5,216 +5,180 @@
 
 # fjord ranger
 
-one big personal browser with two environments to choose from, built as a standalone electron desktop app. search results come from your own searxng server (free) or the brave search api
+a calm personal desktop browser with two environments, a private mode and an offline workspace. it works right after installing: no account, no api key, no docker, no server to run. everything it keeps stays on your computer.
 
 ## getting started
 
 1. the welcome screen greets you with **fjord ranger**, click "begin your journey here"
 2. tell it your name (or skip)
-3. it greets you by the time of day ("Good Morning Andrew,") and asks you to choose your environment
-4. pick one of the two, fullscreen side by side, click the picture to enter
-
-you can switch anytime in settings → change environment
+3. pick your environment, blue waters or white highlands
+4. browse. switch environment or mode any time from the menu at the right end of the toolbar
 
 ## environments
 
 ![blue waters banner](public/bluewaters/banner.png)
 
-### blue waters — coastal environment
+### blue waters, coastal environment
 
-personal search engine and browser, the original fjord ranger environment
+the original fjord ranger environment, in blue
 
 ![white highlands banner](public/whitehighlands/banner.png)
 
-### white highlands — alpine environment
+### white highlands, alpine environment
 
-the same browser as blue waters in a dark graphite / charcoal palette with its own logo. it keeps its own history, tabs and bookmarks, separate from blue waters
+the same browser in graphite and charcoal with its own logo
+
+an environment is your own browsing space: its own tabs, bookmarks, history and website logins (each environment has its own chromium session, so being logged in somewhere in blue waters doesn't log you in in white highlands).
 
 ## modes
 
-classic environments (white highlands, blue waters) for private commercial use. on top of that, a mode can be picked in settings → mode. a mode replaces the environment's look completely: its own palette, always dark, no logo, just its name in the big fjord ranger lettering (pt serif). switching back to standard brings your environment's design back
+a mode changes how the browser behaves. it works in either environment and gives the browser its own look while it's on.
 
 | mode | what it does |
 |---|---|
-| standard | a regular browser in your environment's design: history, tabs and bookmarks are saved on this computer |
-| military (MM) | leaves no traces · palette carbon / steel `#141719 #1C2022 #292F32 #626D70 #A1ADB3` |
-| offroad (OR) | offline use · palette technical / alpine `#252B30 #39434A #4C5962 #A9B6BA #E1E6E4` |
+| standard | a regular browser in your environment's design |
+| private | nothing kept on this computer after you leave |
+| offroad | offline work: save pages, documents, routes and maps, and use them without internet |
 
-![military mode](public/modes/military-banner.png)
-### Military Mode (MM setting for short) - Designed for maximum privacy and reliability
+![private mode](public/modes/military-banner.png)
+### private mode
 
-first mode, tracks absolutely nothing and works smoothly:
-- no search history, no saved tabs, no bookmarks, nothing is written to disk
-- websites run in a separate in-memory session: cookies, cache and site data are wiped when you leave military mode or close the app
-- no online suggestions, typing never leaves the computer
-- searches are never cached, result favicons aren't loaded
-- every site gets "do not track" + global privacy control, and all permission requests (camera, microphone, location, notifications…) are denied
+- no history, no saved tabs, no bookmarks
+- websites run in a separate in-memory session; its cookies, cache and site data are wiped when you leave private mode or close the app
+- every site gets "do not track" and global privacy control, and all permission requests (camera, microphone, location, notifications) are denied
+- honestly: private mode keeps your activity off this computer. websites, your network and your search engine can still see what you do online. downloads you start are saved like normal files
+
+(private mode was called military mode before; existing settings keep working.)
 
 ![offroad mode](public/modes/offroad-banner.png)
-### Offroad Mode - offline browser
+### offroad mode
 
-second mode, designed for offline usage (hikers, field work):
-- a download button next to the address bar saves the page you're on to this computer (one file per page)
-- the offline pages list (wifi-off button) shows everything saved, searchable, opens without internet, delete anytime
-- searching without a connection tells you you're offline and points to your saved pages
-- keeps its own history, tabs and bookmarks, separate from the environments
+- typing a search looks on this device first; choose "web" to search online
+- a save button next to the address bar keeps the page you're on, or puts it straight into a trip pack
+- your trip packs are on the home page, ready to open
+
+## search: fjord hybrid search
+
+one search box everywhere (address bar, home page, history, the local results page). what you type decides what happens:
+
+- **a website address** opens the website
+- **anything else searches the web** on your search engine's own website, as a normal page in the tab: google by default, or brave search, duckduckgo, or any https search address you set in settings, search. fjord ranger doesn't change those pages, scrape them or use their apis. if a provider shows an error or a verification check, you see exactly that and decide what to do
+- **on this device**: fjord ranger's own search at `fjord://search?q=…`. it searches everything saved on this computer (saved pages and their text, pdfs and documents, notes, routes, maps, trip packs, bookmarks, history and pages you visited) and works without internet. in offroad mode or when you're offline, searches go here first
+
+the local search is a real full-text index (sqlite fts5, built into electron, nothing to install) stored in `<userData>/fjord-index.sqlite`. it's only an index: it's rebuilt from your data in the background and never replaces it. it marks what is really available offline and what only links to the web. private mode and private tabs are never indexed.
+
+suggestions while typing come only from this computer: open tabs, bookmarks, history, visited pages and saved resources. nothing you type is sent anywhere until you press enter.
+
+## offline library and trip packs
+
+**offline library** (`fjord://offline`)
+
+- save the page you're on (a chromium mhtml snapshot plus its readable text), save pdfs as real files, add pdfs, text and markdown files, html, images, gpx routes and mbtiles maps from your computer, and write notes
+- search inside everything, filter by type, sort, rename, tag, delete (with a confirm step), update a saved copy from the web when you're online
+- each item shows its type, source, size, date and whether the file is really there. a saved copy says so when you open it, with the original address
+- saved pages are snapshots: videos, live content and anything behind a login may not work offline. text inside pdfs isn't searchable yet (pdfs are found by their title and source)
+
+**trip packs** (`fjord://packs`)
+
+- a pack collects the resources for one journey: maps and routes, documents, web pages, notes, images, plus a checklist and your notes
+- packs point to library items instead of copying them. removing something from a pack keeps the file; deleting a file from the library takes it out of every pack
+- readiness comes from the files actually on disk: "ready offline" or "2 of 3 available offline"
+- share a pack as one `.fjordpack` file (a versioned manifest with the resources inside, compressed). opening one checks the format, size limits and file types and never uses file names or paths from inside the file
+- an optional sample pack shows how it looks; its route is made up and labelled as a sample
+
+**routes and maps**
+
+- gpx routes show their distance, waypoints and line. if an mbtiles map in your library covers the area, the route is drawn on it; if not, you see the route alone and a note saying there's no map for this area
+- mbtiles maps (raster, png or jpg tiles) open with pan and zoom and show their attribution. tiles come only from your own file; fjord ranger never downloads map tiles (openstreetmap's tile servers don't allow bulk downloading). use maps you made yourself or whose license allows offline use
+- routes and maps are for planning and reference, not for emergency navigation
+
+## everyday browsing
+
+- every tab is a real chromium page that stays alive in the background: switching tabs never reloads
+- back, forward, reload (stop while loading), tab icons and titles, loading spinner, middle-click closes, tabs shrink before they scroll
+- links that open a new window open a new tab; mailto and tel links go to your system apps
+- a bookmark star for the current page; `fjord://bookmarks` with folders, rename, remove, import and export (the bookmarks.html format every browser uses)
+- `fjord://history` with past searches and pages you visited
+- downloads go to your downloads folder through chromium; `fjord://downloads` shows progress, cancel, open and show in folder
+- a clear error screen when a page can't load (the real address stays in the address bar) and a crash screen with reload
+- the menu at the right of the toolbar: environment, mode, bookmarks, history, downloads, offline library, trip packs, reopen closed tab, settings
+
+### keyboard
+
+ctrl/cmd + t new tab, + shift + t reopen closed tab, + w close, + l address bar, + r or f5 reload, alt + left / right back and forward, ctrl + tab / ctrl + shift + tab switch tabs, ctrl + 1 to 9 jump to a tab. they also work while a website has focus
+
+### settings
+
+appearance, search engine, passcode lock, profile (environment, name), clear all data, mode. the passcode locks the interface after 30 minutes and hides every page; it doesn't encrypt your files.
+
+## privacy
+
+- no accounts, no telemetry
+- your data stays on this computer: `<userData>/app.json`, per-environment `tabs.json`, `history.json`, `visits.json` and `bookmarks.json`, `library/`, `packs.json` and the search index
+- online search talks to the search engine you picked, like in any browser
+- fjord ranger doesn't make you anonymous and doesn't promise that nothing can ever be traced
 
 ## architecture
 
 fjord ranger is built the way chromium-based browsers are:
 
-- **the main process owns the tabs.** every tab is a real chromium page (`WebContentsView`, see `electron/tabs.cjs`). only the active one is shown; the others stay alive in the background, so switching tabs never reloads (scroll position, forms and videos keep their state). restored tabs load lazily the first time you open them
-- **the window only draws the "chrome"**: tab bar, back / forward / reload, address bar and the toolbar buttons, plus the full-window screens (lock, welcome, name, environment picker). while one of those shows, no page is visible, and a locked app never shows a website
-- **fjord ranger's own pages are real pages at `fjord://` addresses** (like `chrome://`): `fjord://home`, `fjord://search?q=…`, `fjord://history`, `fjord://offline`, `fjord://settings`. they have real back / forward history. websites can't open them
-- **two preloads**: `preload-ui.cjs` for the window, `preload-fjord.cjs` for fjord pages (it exposes nothing on websites). websites run sandboxed with no node access, and every ipc channel checks who is asking
-- **sessions per environment**: blue waters, white highlands and offroad each have their own persistent session (separate logins and cookies); military mode and private tabs use in-memory sessions that are wiped
-- **data in the main process** (`electron/store.cjs`): `<userData>/app.json` plus `tabs.json`, `history.json` and `bookmarks.json` per environment. military mode keeps everything in memory only
-
-### keyboard
-
-ctrl/cmd + t new tab · + w close · + l address bar · + r / f5 reload · alt + ← / → back / forward · ctrl + tab / ctrl + shift + tab switch tabs · ctrl + 1…9 jump to a tab. they also work while a website has focus
+- **the main process owns the tabs** (`electron/tabs.cjs`): every tab is a `WebContentsView`; only the active one is attached to the window
+- **the window only draws the browser chrome** (tab bar, toolbar) and the full-window screens (lock, welcome, name, environment picker). while one of those shows, no page is visible
+- **fjord ranger's own pages are real pages at `fjord://` addresses** (`electron/protocol.cjs`): home, search, history, bookmarks, downloads, offline, packs, settings. dropdowns and the menu are drawn in a small overlay page above the website
+- **two preloads**: `preload-ui.cjs` for the window, `preload-fjord.cjs` for fjord pages (it exposes nothing on websites). websites run sandboxed with no node access, can't open `fjord://` pages, and every ipc channel checks who is asking
+- **data in the main process**: `store.cjs` (app state, history, visits, bookmarks), `library.cjs`, `packs.cjs`, `localindex.cjs` (fts5), `search/` (providers and the hybrid dispatch), `downloads.cjs`
 
 ## project structure
 
 ```
 src/
-├── main.tsx                  entry point
-├── fjordranger/              the main app: welcome area + shared stuff
-│   ├── App.tsx               lock → welcome → name → pick environment → browser
-│   ├── environments.ts       list of environments (name + description)
-│   ├── modes.ts              normal / military / offroad
-│   ├── components/           IntroScreen, NameScreen, EnvironmentPicker, LockScreen
-│   ├── hooks/                name, environment, mode, passcode lock, dark mode
-│   └── utils/                time-of-day greeting
-├── browser/                  the browser every environment uses
-│   ├── Browser.tsx           tabs, address bar, mode badges, views
-│   ├── theme.ts              what an environment can change (name, logo, colours, storage)
-│   ├── storage.ts            on this computer, or memory only (military mode)
-│   ├── components/           address bar, search bar, suggestions, results, tabs, bookmarks, settings…
-│   ├── hooks/                tabs, history, bookmarks, suggestions, search engine
-│   ├── utils/                url helpers + search engines
-│   └── views/                home, search results, history, offline pages
-├── environments/
-│   ├── bluewaters/theme.ts   coastal: blue
-│   └── whitehighlands/theme.ts  alpine: graphite
-├── modes/
-│   ├── military/theme.ts     carbon / steel
-│   └── offroad/theme.ts      technical / alpine
+├── main.tsx                  entry: the window ui, or the fjord:// page for this address
+├── fjordranger/              welcome area, environments, modes, app state, themes
+├── browser/                  browser chrome, shared components, views, hooks, utils
+├── pages/                    fjord:// pages (home, search, history, bookmarks, downloads, offline, packs, …)
+├── environments/             blue waters and white highlands themes
+├── modes/                    private and offroad themes
 └── index.css                 colour palettes per environment and mode
 
-public/
-├── fjordranger/              logo + banner
-├── bluewaters/               logo, banner, preview, picker photo
-├── whitehighlands/           logo, banner, picker photo
-└── modes/                    military + offroad banners
+electron/
+├── main.cjs                  window, sessions, shortcuts, ipc (every channel checks the sender)
+├── tabs.cjs                  tab manager (WebContentsView) and overlay
+├── protocol.cjs              fjord:// pages, map tiles and pack covers
+├── store.cjs                 app.json and per-environment data
+├── library.cjs               offline library
+├── packs.cjs                 trip packs and .fjordpack files
+├── localindex.cjs            local full-text index (sqlite fts5)
+├── search/                   providers.cjs (search engines) and hybrid.cjs (one dispatch, suggestions)
+├── downloads.cjs             chromium downloads
+├── bookmarks-io.cjs          bookmarks.html import and export
+├── settings.cjs              search engine setting
+└── preload-ui.cjs, preload-fjord.cjs
 
-electron/                     main process: window, tabs (tabs.cjs), fjord:// (protocol.cjs), data (store.cjs), search, offline pages, preloads
-searxng/                      docker setup for your own search server
+public/                       logos, banners, environment photos, mode banners
 ```
-
-## browser features (blue waters + white highlands)
-
-### search
-- results come as json from a legitimate source and are always drawn in fjord ranger's own design, never a search engine's page:
-  - **searxng**: your own free metasearch server (see [searxng/README.md](searxng/README.md)), default `http://localhost:8888`
-  - **brave search api**: official api, needs a key from [brave.com/search/api](https://brave.com/search/api/)
-- pick the source in settings → search, with a test button for each
-- results show the site's favicon, a breadcrumb of the url, the title and a short snippet
-- result count and how long the search took ("about 10 results (0.86 seconds)")
-- copy link and star (bookmark) buttons on every result, click a result to open it in the same tab
-- searches only run when you press enter, repeats come from a 10 minute in-memory cache (never in military mode)
-- clear messages when the search server can't be reached, you're offline, no source is set up, or you're rate limited
-
-### browsing
-- one address bar for both searching and visiting sites, it figures out whether you typed a url or a search
-- fjord ranger's own pages have their own addresses: `fjord://home`, `fjord://search?q=…`, `fjord://history`, `fjord://offline`, type one to go there
-- every tab is a real chromium page that stays alive in the background (no reload when switching)
-- back, forward and reload (stop while loading) next to the address bar, tab icons from the site, loading spinner, middle-click closes a tab
-- links that open a new window (target=_blank, ctrl/middle-click) open a new tab instead
-- the address bar selects all its text on click so you can just start typing
-
-### tabs
-- open as many tabs as you want, each with its own search or site
-- tab icons show what's in each tab (home, search, site, history)
-- tabs are remembered and come back when you reopen the app
-
-### private waters
-- private mode (the eye icon) opens a private tab with a dark look and a "private waters" home page
-- private tabs don't save search history, never ask for online suggestions, are never saved when you close the app, and run in their own in-memory website session (no shared cookies)
-
-### suggestions & history
-- suggestions while you type: your own history shows instantly, live suggestions from your search source follow right below
-- private tabs only use your local history
-- navigate suggestions with the arrow keys, enter to pick, escape to close
-- history page with your last 50 searches, click one to search it again
-- delete all history with one button (asks you to confirm first)
-
-### bookmarks
-- star any result to save it
-- "saved" button on the results page shows all your bookmarks with a count, click one to open it, remove them anytime
-
-### personal touches
-- asks for your name on first launch (skippable) and greets you with good morning / afternoon / evening
-- dark mode, follows your system theme by default and remembers your choice
-
-### passcode lock
-- set a passcode in settings to lock the app
-- passcode is stored as a sha-256 hash, never as plain text
-- stays unlocked for 30 minutes, then asks again
-- lock now button, and remove passcode (with confirmation)
-
-### settings
-- a full settings window with sections: mode, appearance, search, security, profile, data
-- dark mode toggle (modes always use their own dark palette)
-- search: results source (searxng address or brave key), with a test button
-- forget my name
-- set / remove passcode and lock now
-- change environment, takes you back to the environment picker
-- clear all data wipes everything fjord ranger has stored (with confirmation)
-
-### privacy & security
-- no accounts; all your data (history, bookmarks, tabs, settings) is stored locally on your machine
-- searches and live suggestions go from electron's main process to your searxng server or brave, with an honest `FjordRanger/<version>` user-agent (suggestions never in private tabs or military mode)
-- with searxng on your own computer, your searches only leave it through searxng
-- the brave key is encrypted with the system keychain (electron safeStorage), never stored as plain text and never visible to the page
-- websites run in sandboxed chromium pages with no access to node, the app or fjord ranger's data
-
-## tech stack
-
-- **electron**
-- **react**
-- **typescript**
-- **vite**
 
 ## dev
 
-start the search server first (needs docker, see [searxng/README.md](searxng/README.md)):
-
 ```bash
-cd searxng && docker compose up -d && cd ..
 npm install
 npm run electron:dev
 ```
 
-no `.env` needed. to use brave instead, add your key in settings → search.
+that's all: no `.env`, no keys, no servers. this starts the vite dev server and an electron window pointed at it with live reload (`fjord://` pages are forwarded to vite). `npm run dev` on its own only shows the window's screens in a normal browser, without tabs or saved data.
 
-this boots the vite dev server and an electron window pointed at it, with live reload. electron's main process is the backend: `electron/search/` asks searxng or brave for results and suggestions, `electron/settings.cjs` keeps the search settings and the encrypted brave key.
-
-running `npm run dev` (plain vite, browser only) still works for ui work, but without search results or online suggestions, and many sites refuse to load in the browser's iframe.
-
-## building an installable app
+## building the desktop app
 
 ```bash
 npm run electron:build
 ```
 
-this type-checks, builds the production bundle, and packages it with `electron-builder` into `release/` — an nsis installer on windows, a `.dmg` on macos, and an appimage on linux. every tab is a real chromium page, so sites load like in any browser.
+type-checks, builds, and packages with `electron-builder` into `release/`: an nsis installer on windows, a `.dmg` on macos, an appimage on linux. the installed app uses the bundled files and needs nothing else. the installers aren't code-signed yet, so windows and macos will warn the first time you open them.
 
-# how to use
+## tech stack
 
-- `npm run electron:dev` to try it as a desktop app, or grab an installer from `release/` after `npm run electron:build`
+electron, react, typescript, vite, tailwind, sqlite (built into electron's node)
 
-# motivation
+## motivation
 
 blue waters is my very own search engine, the goal is to make it very personal to me and fix my problems with regular browsers
 
