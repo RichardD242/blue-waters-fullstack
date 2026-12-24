@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Fjord Ranger</title>
+    <meta name="description" content="Fjord Ranger, a browser for the outdoors." />
+    <meta name="theme-color" content="#14181f" />
+    <link rel="icon" type="image/png" href="assets/logo.png" />
+    <link rel="preload" as="image" href="assets/mountain.webp" type="image/webp" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <picture class="photo">
+      <source srcset="assets/mountain.webp" type="image/webp" />
+      <img src="assets/mountain.jpg" alt="" width="1672" height="941" decoding="async" fetchpriority="high" />
+    </picture>
+
+    <main class="stage">
+      <h1 class="brand">
+        <img class="mark" src="assets/logo.png" alt="" width="1000" height="1000" />
+        <span class="wordmark"><img src="assets/wordmark.png" alt="Fjord Ranger" width="4000" height="1000" /></span>
+      </h1>
+
+      <!-- the link comes from config.js; without a real installer the button stays unavailable -->
+      <a class="download" id="download" role="link" aria-disabled="true" title="not available yet">download beta</a>
+    </main>
+
+    <a class="github" href="https://github.com/RichardD242/blue-waters-fullstack" rel="noopener">github</a>
+
+    <script src="config.js"></script>
+    <script src="main.js"></script>
+  </body>
+</html>

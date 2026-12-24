@@ -1,0 +1,202 @@
+/* Fjord Ranger: one photograph, the logo, one button. */
+
+:root {
+  color-scheme: dark;
+  --ink: #f4f6f8;
+  --night: #14181f;
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --gutter: clamp(1.25rem, 4vw, 3.5rem);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--night);
+  color: var(--ink);
+}
+
+body {
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
+}
+
+/* ---------- the photograph ---------- */
+
+.photo,
+.photo img {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.photo img {
+  display: block;
+  object-fit: cover;
+  object-position: 58% 60%; /* keeps the peak in view on every screen */
+  animation: settle 3.2s var(--ease) both;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: scale(1.035);
+  }
+  45% {
+    opacity: 1;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- logo and button, in the dark sky ---------- */
+
+.stage {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: calc(clamp(3.5rem, 14vh, 9rem) + env(safe-area-inset-top, 0px)) var(--gutter) 0;
+  gap: clamp(1.75rem, 5vh, 3rem);
+}
+
+.brand {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+/* the logo files are black on white: shown white, and the white background disappears into the photo */
+.brand img {
+  filter: invert(1);
+  mix-blend-mode: screen;
+  animation: appear 1.2s var(--ease) 0.5s both;
+}
+
+.mark {
+  display: block;
+  width: clamp(3.75rem, 7vw, 6rem);
+  height: auto;
+  margin-right: clamp(-1.25rem, -1.2vw, -0.5rem); /* the logo file has its own margin */
+}
+
+/* the wordmark file has wide margins; this window shows just the lettering */
+.wordmark {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  width: clamp(12rem, 28vw, 24rem);
+  aspect-ratio: 2200 / 560;
+}
+
+.wordmark img {
+  position: absolute;
+  width: 181.82%;
+  height: auto;
+  max-width: none;
+  left: -40.9%;
+  top: -48.2%;
+}
+
+/* ---------- download beta ---------- */
+
+.download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.9rem;
+  padding: 0 1.9rem;
+  border: 1px solid rgba(244, 246, 248, 0.55);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  background: rgba(20, 24, 31, 0.18);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  animation: appear 1.2s var(--ease) 0.8s both;
+  transition:
+    background-color 0.25s var(--ease),
+    color 0.25s var(--ease),
+    border-color 0.25s var(--ease);
+}
+
+.download[href]:hover {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--night);
+}
+
+.download:focus-visible,
+.github:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 4px;
+}
+
+/* no installer released yet: visible, but plainly not something to click */
+.download[aria-disabled="true"] {
+  cursor: default;
+  border-color: rgba(244, 246, 248, 0.28);
+  color: rgba(244, 246, 248, 0.5);
+}
+
+/* ---------- github ---------- */
+
+.github {
+  position: fixed;
+  right: var(--gutter);
+  bottom: calc(clamp(1.25rem, 3vw, 2.25rem) + env(safe-area-inset-bottom, 0px));
+  color: rgba(244, 246, 248, 0.62);
+  font-size: 0.85rem;
+  letter-spacing: 0.02em;
+  text-decoration: none;
+  transition: color 0.25s var(--ease);
+}
+
+.github:hover {
+  color: var(--ink);
+}
+
+/* ---------- phones ---------- */
+
+@media (max-width: 560px) {
+  .photo img {
+    object-position: 60% 62%;
+  }
+
+  .stage {
+    padding-top: calc(clamp(3rem, 12vh, 6rem) + env(safe-area-inset-top, 0px));
+  }
+
+  .github {
+    right: 50%;
+    transform: translateX(50%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .photo img,
+  .brand img,
+  .download {
+    animation: none;
+    transition: none;
+  }
+}
