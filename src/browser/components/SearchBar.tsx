@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { Search } from "lucide-react";
 import { useSuggestionBox } from "../hooks/useSuggestions.ts";
 import SuggestionList from "./SuggestionList.tsx";
@@ -11,6 +11,18 @@ interface SearchBarProps {
 export default function SearchBar({ placeholder = "search something" }: SearchBarProps) {
   const [value, setValue] = useState("");
   const box = useSuggestionBox({ input: value });
+  // the list fits the space between the field and the bottom of the page, and scrolls
+  const [room, setRoom] = useState(320);
+  useLayoutEffect(() => {
+    if (!box.visible) return;
+    const measure = () => {
+      const rect = box.containerRef.current?.getBoundingClientRect();
+      if (rect) setRoom(Math.max(120, window.innerHeight - rect.bottom - 24));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [box.visible]);
 
   return (
     <div ref={box.containerRef} className="relative w-full max-w-3xl">
@@ -35,7 +47,7 @@ export default function SearchBar({ placeholder = "search something" }: SearchBa
         </div>
       </form>
       {box.visible && (
-        <SuggestionList items={box.items} highlighted={box.highlighted} onPick={box.pick} onHover={box.setHighlighted} large />
+        <SuggestionList items={box.items} highlighted={box.highlighted} onPick={box.pick} onHover={box.setHighlighted} large maxHeight={room} />
       )}
     </div>
   );

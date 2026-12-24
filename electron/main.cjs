@@ -411,6 +411,7 @@ library.setOnChange((item, removed) => {
   hybrid.reindexLibrary();
   broadcastData("library");
 });
+library.setOnReplaced((oldId, newId) => packs.replaceItem(oldId, newId));
 packs.setOnChange(() => {
   hybrid.reindexLibrary();
   broadcastData("packs");

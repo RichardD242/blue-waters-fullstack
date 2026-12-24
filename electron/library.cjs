@@ -37,14 +37,12 @@ const legacyDir = () => path.join(app.getPath("userData"), "offline");
 
 let items = null;
 let onChange = () => {};
+let onReplaced = () => {}; // (oldId, newId): an older duplicate was folded into an existing item
 
 // ---------- storage ----------
 
 function writeIndex() {
-  fs.mkdirSync(dir(), { recursive: true });
-  const tmp = `${indexFile()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, items }, null, 2));
-  fs.renameSync(tmp, indexFile());
+  writeAtomic(indexFile(), JSON.stringify({ version: VERSION, items }, null, 2));
 }
 
 function load() {
@@ -56,6 +54,7 @@ function load() {
     items = [];
   }
   migrateLegacy();
+  migrateSidecars();
   return items;
 }
 
@@ -100,11 +99,32 @@ function migrateLegacy() {
 }
 
 const filePath = (item) => (item.file ? path.join(dir(), path.basename(item.file)) : null);
-const textPath = (item) => path.join(dir(), `${item.id}.txt`);
+// search text lives in its own sidecar, never next to (or on top of) an imported .txt file
+const textPath = (item) => path.join(dir(), `${item.id}.search.txt`);
+const oldTextPath = (item) => path.join(dir(), `${item.id}.txt`);
+
+/** write a file so a failure never leaves a half-written file in place of a working one */
+function writeAtomic(file, data) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.part`, data);
+  fs.renameSync(`${file}.part`, file);
+}
 
 function writeText(item, text) {
   const clean = String(text ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
-  if (clean) fs.writeFileSync(textPath(item), clean);
+  if (clean) writeAtomic(textPath(item), clean);
+  else fs.rmSync(textPath(item), { force: true });
+}
+
+/** older versions kept the search text in <id>.txt; move it, except where that is the user's own .txt */
+function migrateSidecars() {
+  for (const item of items) {
+    if (item.fileType === "txt") continue;
+    const old = oldTextPath(item);
+    try {
+      if (fs.existsSync(old) && !fs.existsSync(textPath(item))) fs.renameSync(old, textPath(item));
+    } catch {}
+  }
 }
 
 function readText(item) {
@@ -255,23 +275,37 @@ async function savePage(contents) {
   if (/\.pdf($|[?#])/i.test(new URL(url).pathname)) return savePdf(url, contents.session, contents.getTitle());
 
   load();
-  const item = newItem({ kind: "page", fileType: "mhtml", title: contents.getTitle() || url, sourceUrl: url });
+  // saving the same address again updates that item: same id, tags and trip pack membership
+  const existing = items.find((i) => i.kind === "page" && i.sourceUrl === url);
+  const item = existing ?? newItem({ kind: "page", fileType: "mhtml", title: contents.getTitle() || url, sourceUrl: url });
   item.file = `${item.id}.mhtml`;
   await fsp.mkdir(dir(), { recursive: true });
   let text = "";
   try {
     text = await contents.executeJavaScript("document.body ? document.body.innerText : ''", false);
   } catch {}
+  // write next to the old copy first; the old copy is only replaced once the new one is complete
+  const part = path.join(dir(), `${item.id}.saving.mhtml`); // chromium needs the .mhtml ending
   try {
-    await contents.savePage(filePath(item), "MHTML");
+    await contents.savePage(part, "MHTML");
+    const { size } = await fsp.stat(part);
+    if (!size) throw new Error("empty");
+    await fsp.rename(part, filePath(item));
+    item.size = size;
   } catch {
-    return { ok: false, error: "chromium couldn't save this page" };
+    await fsp.rm(part, { force: true });
+    return { ok: false, error: existing ? "the page couldn't be saved again; your previous copy is still there" : "chromium couldn't save this page" };
   }
-  item.size = (await fsp.stat(filePath(item))).size;
+  if (contents.getTitle()) item.title = existing?.renamed ? item.title : contents.getTitle();
   writeText(item, text);
-  // saving the same address again replaces the older copy
-  for (const old of items.filter((i) => i.kind === "page" && i.sourceUrl === url)) removeFiles(old);
-  items = [item, ...items.filter((i) => !(i.kind === "page" && i.sourceUrl === url))];
+  if (existing) item.updatedAt = new Date().toISOString();
+  else item.savedAt = new Date().toISOString();
+  // any older duplicates of the same address (from earlier versions) are folded into this one
+  for (const dup of items.filter((i) => i !== item && i.kind === "page" && i.sourceUrl === url)) {
+    removeFiles(dup);
+    onReplaced(dup.id, item.id);
+  }
+  items = [item, ...items.filter((i) => i !== item && !(i.kind === "page" && i.sourceUrl === url))];
   changed(item);
   return { ok: true, item: publicItem(item) };
 }
@@ -279,22 +313,30 @@ async function savePage(contents) {
 /** download a pdf with the tab's own session (cookies) and keep it */
 async function savePdf(url, session, title) {
   load();
-  const item = newItem({ kind: "pdf", fileType: "pdf", title: title || decodeURIComponent(path.basename(new URL(url).pathname)) || url, sourceUrl: url });
+  const existing = items.find((i) => i.kind === "pdf" && i.sourceUrl === url);
+  const item = existing ?? newItem({ kind: "pdf", fileType: "pdf", title: title || decodeURIComponent(path.basename(new URL(url).pathname)) || url, sourceUrl: url });
   item.file = `${item.id}.pdf`;
   try {
     const response = await (session ?? net).fetch(url);
     if (!response.ok) return { ok: false, error: `the pdf couldn't be downloaded (${response.status})` };
     const bytes = Buffer.from(await response.arrayBuffer());
     if (bytes.length > MAX_IMPORT_BYTES) return { ok: false, error: "this pdf is too big to keep" };
+    if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return { ok: false, error: "this address didn't send a pdf" };
     await fsp.mkdir(dir(), { recursive: true });
-    await fsp.writeFile(`${filePath(item)}.part`, bytes);
-    await fsp.rename(`${filePath(item)}.part`, filePath(item));
+    await fsp.writeFile(`${filePath(item)}.new`, bytes);
+    await fsp.rename(`${filePath(item)}.new`, filePath(item));
     item.size = bytes.length;
   } catch {
-    return { ok: false, error: "the pdf couldn't be downloaded" };
+    await fsp.rm(`${filePath(item)}.new`, { force: true });
+    return { ok: false, error: existing ? "the pdf couldn't be downloaded again; your previous copy is still there" : "the pdf couldn't be downloaded" };
   }
-  for (const old of items.filter((i) => i.kind === "pdf" && i.sourceUrl === url)) removeFiles(old);
-  items = [item, ...items.filter((i) => !(i.kind === "pdf" && i.sourceUrl === url))];
+  if (existing) item.updatedAt = new Date().toISOString();
+  for (const dup of items.filter((i) => i !== item && i.kind === "pdf" && i.sourceUrl === url)) {
+    removeFiles(dup);
+    onReplaced(dup.id, item.id);
+  }
+  items = [item, ...items.filter((i) => i !== item && !(i.kind === "pdf" && i.sourceUrl === url))];
+  await describe(item);
   changed(item);
   return { ok: true, item: publicItem(item) };
 }
@@ -392,6 +434,7 @@ async function describe(item) {
 
 function createNote({ title, body }) {
   load();
+  fs.mkdirSync(dir(), { recursive: true });
   const item = newItem({ kind: "note", fileType: "note", title: String(title || "note").slice(0, 200), sourceUrl: "", body: String(body ?? "").slice(0, MAX_TEXT) });
   writeText(item, item.body);
   items = [item, ...items];
@@ -405,7 +448,10 @@ function update(id, patch) {
   load();
   const item = items.find((i) => i.id === id);
   if (!item) return null;
-  if (typeof patch.title === "string" && patch.title.trim()) item.title = patch.title.trim().slice(0, 200);
+  if (typeof patch.title === "string" && patch.title.trim()) {
+    item.title = patch.title.trim().slice(0, 200);
+    item.renamed = true;
+  }
   if (Array.isArray(patch.tags)) item.tags = [...new Set(patch.tags.map((t) => String(t).trim().toLowerCase()).filter(Boolean))].slice(0, 20);
   if (item.kind === "note" && typeof patch.body === "string") {
     item.body = patch.body.slice(0, MAX_TEXT);
@@ -421,6 +467,7 @@ function removeFiles(item) {
   const file = filePath(item);
   if (file) fs.rmSync(file, { force: true });
   fs.rmSync(textPath(item), { force: true });
+  if (item.fileType !== "txt") fs.rmSync(oldTextPath(item), { force: true });
 }
 
 function remove(id) {
@@ -496,5 +543,8 @@ module.exports = {
   IMPORT_EXTENSIONS,
   setOnChange: (fn) => {
     onChange = fn;
+  },
+  setOnReplaced: (fn) => {
+    onReplaced = fn;
   },
 };

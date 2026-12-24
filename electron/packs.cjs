@@ -157,6 +157,17 @@ function forgetItem(itemId) {
   if (changed) save();
 }
 
+/** an older duplicate in the library was folded into another item: packs follow */
+function replaceItem(oldId, newId) {
+  let changed = false;
+  for (const pack of load()) {
+    if (!pack.items.includes(oldId)) continue;
+    pack.items = [...new Set(pack.items.map((i) => (i === oldId ? newId : i)))];
+    changed = true;
+  }
+  if (changed) save();
+}
+
 // ---------- sharing a pack as one file ----------
 
 async function exportTo(id, target) {
@@ -316,6 +327,7 @@ module.exports = {
   removeItem,
   setChecklist,
   forgetItem,
+  replaceItem,
   exportTo,
   importFrom,
   createSample,
