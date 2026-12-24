@@ -1,5 +1,13 @@
 /* Fjord Ranger: one photograph, the logo, one button. */
 
+@font-face {
+  font-family: "PT Serif";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("assets/fonts/pt-serif-400.woff2") format("woff2");
+}
+
 :root {
   color-scheme: dark;
   --ink: #f4f6f8;
@@ -76,43 +84,22 @@ body {
   gap: clamp(1.75rem, 5vh, 3rem);
 }
 
+/* the name, in the same pt serif as the browser's wordmark (served from this site) */
 .brand {
   margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 0;
-}
-
-/* the logo files are black on white: shown white, and the white background disappears into the photo */
-.brand img {
-  filter: invert(1);
-  mix-blend-mode: screen;
+  font-family: "PT Serif", Georgia, "Times New Roman", serif;
+  font-weight: 400;
+  font-size: clamp(2.5rem, 15vw, 7.25rem); /* 116 px from tablets up, as large as fits on phones */
+  line-height: 1;
+  letter-spacing: -0.05em;
+  /* the negative tracking is applied after each letter: keep the line optically centred */
+  padding-left: 0.05em;
+  color: var(--ink);
+  text-align: center;
+  white-space: nowrap;
+  font-kerning: normal;
+  text-rendering: optimizeLegibility;
   animation: appear 1.2s var(--ease) 0.5s both;
-}
-
-.mark {
-  display: block;
-  width: clamp(3.75rem, 7vw, 6rem);
-  height: auto;
-  margin-right: clamp(-1.25rem, -1.2vw, -0.5rem); /* the logo file has its own margin */
-}
-
-/* the wordmark file has wide margins; this window shows just the lettering */
-.wordmark {
-  position: relative;
-  display: block;
-  overflow: hidden;
-  width: clamp(12rem, 28vw, 24rem);
-  aspect-ratio: 2200 / 560;
-}
-
-.wordmark img {
-  position: absolute;
-  width: 181.82%;
-  height: auto;
-  max-width: none;
-  left: -40.9%;
-  top: -48.2%;
 }
 
 /* ---------- download beta ---------- */
@@ -194,7 +181,7 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .photo img,
-  .brand img,
+  .brand,
   .download {
     animation: none;
     transition: none;

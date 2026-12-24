@@ -1,6 +1,6 @@
 # fjord ranger website
 
-The landing page: one photograph, the logo, a download button and a link to the repository.
+The landing page: one photograph, the name in pt serif, a download button and a link to the repository.
 Plain static files, no build step, no server, no accounts or keys. It is separate from the desktop
 app: nothing here is part of the browser or its installer.
 
@@ -10,7 +10,8 @@ website/
 ├── style.css
 ├── config.js        the download link
 ├── main.js          turns the button on once config.js points to a real installer
-└── assets/          the photograph (webp + jpg) and the existing logo files
+└── assets/          the photograph (webp + jpg), pt serif regular (fonts/, SIL Open Font License)
+                     and the logo, used only as the tab icon
 ```
 
 ## try it locally
