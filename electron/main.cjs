@@ -85,6 +85,28 @@ function endPrivateSession() {
   return clearSession(name).catch(() => {});
 }
 
+// ---------- the offline viewer ----------
+// saved pages, pdfs and documents open in their own in-memory session: nothing from them may reach
+// the network or any other file, only the library file itself (and chromium's own pdf viewer)
+
+const OFFLINE_PARTITION = "fjord-offline";
+let offlinePrepared = false;
+const ALLOWED_IN_VIEWER = /^(data|blob|chrome-extension|chrome|devtools|cid):/i;
+
+function offlinePartition() {
+  if (!offlinePrepared) {
+    offlinePrepared = true;
+    const ses = session.fromPartition(OFFLINE_PARTITION);
+    lockDown(ses);
+    ses.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
+      const url = details.url;
+      const allowed = ALLOWED_IN_VIEWER.test(url) || (/^file:/i.test(url) && library.isLibraryFile(url));
+      callback({ cancel: !allowed });
+    });
+  }
+  return OFFLINE_PARTITION;
+}
+
 function setupSessions() {
   for (const name of MEMORY_PARTITIONS) lockDown(session.fromPartition(name));
   // military mode also asks every site not to track (Do Not Track + Global Privacy Control)
@@ -267,6 +289,7 @@ function createWindow() {
     },
     onLastPrivateClosed: () => endPrivateSession(),
     privatePartition,
+    offlinePartition,
     onFound: (result) => win?.webContents.send("find:result", result),
     hasDownloads: (contents) => downloads.busyFor(contents),
     // right click, "search the web for …": a new tab next to the page, in the same kind of session
@@ -436,7 +459,12 @@ const isWebUrl = (url) => /^https?:\/\//i.test(String(url));
 /** load a url in the asking fjord page's own tab, or (for the window) in the active tab */
 function navigateFor(event, kind, url) {
   if (kind === "ui") tabs?.navigate(url);
-  else event.sender.loadURL(url).catch(() => {});
+  else {
+    // through the tab manager, so saved files get the offline viewer
+    const tab = tabs?.tabFor(event.sender);
+    if (tab) tabs.navigateTab(tab, url);
+    else event.sender.loadURL(url).catch(() => {});
+  }
 }
 
 handle("page:info", ["fjord", "overlay"], (event) => ({
@@ -450,7 +478,7 @@ handle("page:info", ["fjord", "overlay"], (event) => ({
 // fjord pages may send their own tab to a website, another fjord page, or a saved library file
 handle("page:navigate", ["fjord"], (event, _kind, url) => {
   if (isWebUrl(url) || isFjordUrl(url) || library.isLibraryFile(url)) {
-    event.sender.loadURL(url).catch(() => {});
+    navigateFor(event, "fjord", url);
     return true;
   }
   return false;

@@ -73,6 +73,7 @@ class TabManager {
    *   onSaveOffline: (tab: object) => void,
    *   hasDownloads: (webContents: Electron.WebContents) => boolean,
    *   privatePartition: () => string,
+   *   offlinePartition: () => string,
    * }} options
    */
   constructor(win, options) {
@@ -173,20 +174,36 @@ class TabManager {
     return tab;
   }
 
+  /**
+   * what kind of page a url needs:
+   *  "web"     websites and fjord pages, in the environment's (or private) session
+   *  "offline" a saved library file, in its own session with no network at all; scripts are off
+   *            except for pdfs (chromium's pdf viewer needs them, the pdf itself can't run any)
+   */
+  viewKindFor(url) {
+    if (!this.options.isOfflineFile(url)) return "web";
+    return /\.pdf$/i.test(new URL(url).pathname) ? "offline-pdf" : "offline";
+  }
+
   ensureView(tab) {
     if (tab.view) return tab.view;
+    const kind = this.viewKindFor(tab.url);
+    const offline = kind !== "web";
+    tab.viewKind = kind;
+    tab.partition = offline ? this.options.offlinePartition() : this.partitionFor(tab.private);
     const ses = session.fromPartition(tab.partition);
-    serveFjordOn(ses, this.options.devServerUrl);
+    if (!offline) serveFjordOn(ses, this.options.devServerUrl);
 
     // websites get no node, no privileges: sandboxed, isolated. The fjord preload only exposes
     // anything on fjord:// pages, and every fjord IPC handler checks the sender's address.
+    // saved files get no preload at all.
     const view = new WebContentsView({
       webPreferences: {
         partition: tab.partition,
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
-        preload: PRELOAD_FJORD,
+        ...(offline ? { javascript: kind === "offline-pdf", webgl: false, plugins: kind === "offline-pdf" } : { preload: PRELOAD_FJORD }),
         spellcheck: false,
       },
     });
@@ -306,6 +323,12 @@ class TabManager {
     // websites can't open fjord:// pages or local files; other schemes (mailto:, …) go to the system
     wc.on("will-navigate", (event, legacyUrl) => {
       const url = event.url ?? legacyUrl;
+      // a link inside a saved page: the website opens in a normal page, never in the offline viewer
+      if (tab.viewKind !== "web") {
+        event.preventDefault();
+        if (isWebUrl(url)) setImmediate(() => this.navigateTab(tab, url));
+        return;
+      }
       if (isWebUrl(url)) return;
       if (isFjordUrl(url)) {
         if (!isFjordUrl(wc.getURL())) event.preventDefault();
@@ -400,17 +423,40 @@ class TabManager {
   // ---------- navigation (active tab) ----------
 
   navigate(url) {
-    const tab = this.active;
+    if (this.active) this.navigateTab(this.active, url);
+  }
+
+  /** load a url in a tab; switching between websites and saved files swaps the page for the right kind */
+  navigateTab(tab, url) {
     if (!tab) return;
+    const previous = tab.url;
     tab.url = url;
-    if (!tab.view) this.ensureView(tab);
-    else tab.view.webContents.loadURL(url).catch(() => {});
+    tab.error = null;
+    tab.crashed = false;
+    if (tab.view && this.viewKindFor(url) !== tab.viewKind) {
+      // a new page has no history of its own: "back" returns to where this tab was
+      tab.backUrl = previous;
+      tab.mixed = false;
+      tab.favicon = null;
+      this.destroyView(tab);
+    }
+    if (!tab.view) {
+      this.ensureView(tab);
+      this.layout();
+    } else tab.view.webContents.loadURL(url).catch(() => {});
     this.push();
   }
 
   back() {
-    const history = this.active?.view?.webContents.navigationHistory;
+    const tab = this.active;
+    const history = tab?.view?.webContents.navigationHistory;
     if (history?.canGoBack()) history.goBack();
+    else if (tab?.backUrl) {
+      const url = tab.backUrl;
+      tab.backUrl = null;
+      this.navigateTab(tab, url);
+      tab.backUrl = null;
+    }
   }
 
   forward() {
@@ -756,7 +802,7 @@ class TabManager {
           title: t.title,
           favicon: t.favicon,
           loading: t.loading,
-          canGoBack: Boolean(history?.canGoBack()),
+          canGoBack: Boolean(history?.canGoBack() || t.backUrl),
           canGoForward: Boolean(history?.canGoForward()),
           private: t.private,
           error: t.error,

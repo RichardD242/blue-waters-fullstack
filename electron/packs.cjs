@@ -47,6 +47,19 @@ const contains = (a, b) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] 
 const overlaps = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 const validBounds = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite);
 
+const KINDS = ["page", "pdf", "document", "note", "route", "map", "image"];
+
+/** why a resource that is on this computer still can't be used offline, or null */
+function resourceProblem(item) {
+  if (!KINDS.includes(item.kind)) return "this kind of file isn't supported";
+  if (item.kind !== "note" && !(item.size > 0)) return "the file is empty";
+  if (item.meta?.error) return item.meta.error;
+  if (item.kind === "route" && (!(item.meta?.points > 0) || !validBounds(item.meta?.bounds))) return "this file has no usable track or route";
+  if (item.kind === "map" && !validBounds(item.meta?.bounds)) return "this map has no area information, so it can't be shown";
+  if (item.kind === "pdf" && item.meta?.text === "unreadable") return "this pdf couldn't be read, it may be damaged";
+  return null;
+}
+
 /** does a map in this pack cover each route? "full" | "partial" | "none" */
 function routeCoverage(items) {
   const maps = items.filter((i) => i.kind === "map" && i.available && !i.meta?.error && validBounds(i.meta?.bounds));
@@ -72,11 +85,15 @@ function withDetails(pack) {
   const routes = routeCoverage(items);
   const issues = [];
   if (absent > 0) issues.push(absent === 1 ? "1 file is missing" : `${absent} files are missing`);
+  // every file that is here must also be usable
+  for (const item of items.filter((i) => i.available)) {
+    const problem = resourceProblem(item);
+    if (problem) issues.push(`${item.title}: ${problem}`);
+  }
   for (const r of routes) {
     if (r.coverage === "none") issues.push(`${r.title} has no offline map in this pack`);
     else if (r.coverage === "partial") issues.push(`${r.map.title} covers only part of ${r.title}`);
   }
-  for (const m of items.filter((i) => i.kind === "map" && i.available && i.meta?.error)) issues.push(`${m.title} can't be shown: ${m.meta.error}`);
   const total = items.length + missing;
   return {
     ...pack,
