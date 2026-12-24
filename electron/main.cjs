@@ -16,6 +16,7 @@ const downloads = require("./downloads.cjs");
 const bookmarksIo = require("./bookmarks-io.cjs");
 const permissions = require("./permissions.cjs");
 const chromeImport = require("./chrome-import.cjs");
+const backup = require("./backup.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -737,6 +738,58 @@ handle("chrome:import", ["ui", "fjord"], async (_event, _kind, options) => {
   hybrid.reindex(key, "all");
   broadcastData("bookmarks");
   broadcastData("history");
+  return result;
+});
+
+// ---------- backup and restore (settings page only) ----------
+
+let pendingRestore = null; // { token, file }: chosen in the system dialog, never a path from a page
+
+handle("backup:create", ["fjord"], async () => {
+  if (!win) return null;
+  const date = new Date().toISOString().slice(0, 10);
+  const picked = await dialog.showSaveDialog(win, {
+    title: "save a backup",
+    defaultPath: path.join(app.getPath("documents"), `fjord ranger ${date}.fjordbackup`),
+    filters: [{ name: "fjord ranger backup", extensions: ["fjordbackup"] }],
+  });
+  if (picked.canceled || !picked.filePath) return null;
+  return backup.create(picked.filePath);
+});
+
+handle("backup:choose", ["fjord"], async () => {
+  if (!win) return null;
+  const picked = await dialog.showOpenDialog(win, {
+    title: "restore a backup",
+    filters: [{ name: "fjord ranger backup", extensions: ["fjordbackup"] }],
+    properties: ["openFile"],
+  });
+  if (picked.canceled || !picked.filePaths[0]) return null;
+  const info = await backup.inspect(picked.filePaths[0]);
+  if (!info.ok) return info;
+  pendingRestore = { token: require("node:crypto").randomUUID(), file: picked.filePaths[0] };
+  return { ...info, token: pendingRestore.token, file: path.basename(picked.filePaths[0]) };
+});
+
+handle("backup:restore", ["fjord"], async (_event, _kind, token) => {
+  if (!pendingRestore || pendingRestore.token !== token) return { ok: false, error: "choose the backup again" };
+  const { file } = pendingRestore;
+  pendingRestore = null;
+  // let go of everything that holds files open and stop saving tabs, then swap the data
+  tabs?.saveNow();
+  if (tabs) tabs.frozen = true;
+  library.closeFiles();
+  localIndex.close();
+  const result = await backup.restore(file);
+  if (!result.ok) {
+    if (tabs) tabs.frozen = false;
+    return result;
+  }
+  // start again with the restored data
+  setTimeout(() => {
+    app.relaunch();
+    app.exit(0);
+  }, 600);
   return result;
 });
 

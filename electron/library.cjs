@@ -667,6 +667,11 @@ module.exports = {
   update,
   remove,
   clearAll,
+  /** before a restore: let go of open map files */
+  closeFiles: () => {
+    pdfQueue.length = 0;
+    for (const id of [...tileDbs.keys()]) closeTiles(id);
+  },
   isLibraryFile,
   itemForUrl,
   filePath: (id) => {

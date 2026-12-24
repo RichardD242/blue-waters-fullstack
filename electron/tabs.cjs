@@ -757,14 +757,14 @@ class TabManager {
   // ---------- session restore (never military mode or private tabs) ----------
 
   scheduleSave() {
-    if (!this.dataKey || this.military) return;
+    if (!this.dataKey || this.military || this.frozen) return;
     clearTimeout(this.saveTimer);
     this.saveTimer = setTimeout(() => this.saveNow(), SAVE_DELAY_MS);
   }
 
   saveNow() {
     clearTimeout(this.saveTimer);
-    if (!this.dataKey || this.military) return;
+    if (!this.dataKey || this.military || this.frozen) return;
     const kept = this.tabs.filter((t) => !t.private && t.url);
     const active = Math.max(0, kept.findIndex((t) => t.id === this.activeId));
     store.writeData(this.dataKey, "tabs", { tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}) })), active });

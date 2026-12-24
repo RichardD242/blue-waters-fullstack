@@ -44,6 +44,13 @@ export interface SiteInfo {
   permissions: { name: "camera" | "microphone" | "location" | "notifications"; state: "allow" | "block" | "ask" }[];
 }
 
+export interface BackupSummary {
+  bookmarks?: number;
+  visits?: number;
+  resources?: number;
+  packs?: number;
+}
+
 export interface Favorite {
   title: string;
   url: string;
@@ -97,6 +104,14 @@ export interface ElectronBridge {
     onFind?: (callback: (command: { open?: boolean; step?: number }) => void) => Unsubscribe;
     onSaving?: (callback: (info: { id: string }) => void) => Unsubscribe;
     onSaved?: (callback: (info: { id: string; ok: boolean; error: string }) => void) => Unsubscribe;
+  };
+  /** settings page: local backup and restore */
+  backup?: {
+    create: () => Promise<{ ok: true; size: number; summary: BackupSummary } | { ok: false; error: string } | null>;
+    choose: () => Promise<
+      { ok: true; token: string; file: string; createdAt: string; summary: BackupSummary } | { ok: false; error: string } | null
+    >;
+    restore: (token: string) => Promise<{ ok: true; safety: string } | { ok: false; error: string }>;
   };
   /** fjord pages: favorites on the home page, per environment */
   favorites?: {

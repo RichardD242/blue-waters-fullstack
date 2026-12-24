@@ -4,6 +4,7 @@ import { Settings, X } from "lucide-react";
 import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
 import SearchSourceSettings from "./SearchSourceSettings.tsx";
 import ChromeImport from "../../fjordranger/components/ChromeImport.tsx";
+import BackupSettings from "./BackupSettings.tsx";
 import { useAppState } from "../../fjordranger/appState.ts";
 import { MODES } from "../../fjordranger/modes.ts";
 import type { Mode } from "../../fjordranger/modes.ts";
@@ -317,6 +318,10 @@ export default function SettingsPanel({
                     <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform duration-150 ${appState.askDownload ? "translate-x-5" : "translate-x-0"}`} />
                   </button>
                 </Row>
+              </Section>
+
+              <Section title="Backup">
+                <BackupSettings Row={Row} buttonSecondary={buttonSecondary} buttonDanger={buttonDanger} />
               </Section>
 
               <Section title="Data">
