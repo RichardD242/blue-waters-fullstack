@@ -67,8 +67,21 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
     setTimeout(() => setCopiedUrl((current) => (current === url ? null : current)), 1500);
   }
 
+  // arrow keys move between results (and home / end to the first and last)
+  function onKeyDown(event: React.KeyboardEvent<HTMLUListElement>) {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const links = [...event.currentTarget.querySelectorAll<HTMLAnchorElement>("a[data-result]")];
+    if (links.length === 0) return;
+    event.preventDefault();
+    const at = links.indexOf(document.activeElement as HTMLAnchorElement);
+    const next =
+      event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : event.key === "ArrowDown" ? Math.min(links.length - 1, at + 1) : Math.max(0, at - 1);
+    links[next].focus();
+    links[next].scrollIntoView({ block: "nearest" });
+  }
+
   return (
-    <ul className="w-full max-w-2xl space-y-2 px-4 py-8">
+    <ul className="w-full max-w-2xl space-y-2 px-4 py-8" onKeyDown={onKeyDown}>
       {results.map((result) => {
         const web = /^https?:/i.test(result.url);
         return (
@@ -84,11 +97,12 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
               </p>
               <a
                 href={web ? result.url : "#"}
+                data-result
                 onClick={(event) => {
                   event.preventDefault();
                   onOpen(result);
                 }}
-                className="text-lg text-(--accent) hover:underline"
+                className="rounded-sm text-lg text-(--accent) outline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)"
               >
                 {result.title}
               </a>
@@ -98,6 +112,8 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
                   <>
                     <WifiOff size={12} /> available offline
                   </>
+                ) : result.type === "history" ? (
+                  "searches the web again"
                 ) : (
                   "needs a connection"
                 )}

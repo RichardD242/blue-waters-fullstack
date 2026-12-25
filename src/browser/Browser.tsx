@@ -372,6 +372,17 @@ export default function Browser({ theme, mode }: BrowserProps) {
   // ---------- what the page area shows when there's no page to show ----------
 
   const loadError = active?.error ? describeLoadError(active.error.code, active.error.url) : null;
+  // a web search that couldn't load: the same words can still be searched on this computer
+  const failedSearch = (() => {
+    if (!active?.error) return "";
+    try {
+      const u = new URL(active.error.url);
+      const provider = /(^|\.)google\.[a-z.]+$|(^|\.)duckduckgo\.com$|^search\.brave\.com$/.test(u.hostname);
+      return provider ? (u.searchParams.get("q") ?? "").trim() : "";
+    } catch {
+      return "";
+    }
+  })();
 
   return (
     <div className={`${themeClass} flex h-screen flex-col bg-white dark:bg-slate-900`}>
@@ -544,7 +555,16 @@ export default function Browser({ theme, mode }: BrowserProps) {
               >
                 {active?.crashed ? "reload" : "try again"}
               </button>
-              {loadError?.offline && (
+              {failedSearch && (
+                <button
+                  type="button"
+                  onClick={() => go(`fjord://search?${new URLSearchParams({ q: failedSearch })}`)}
+                  className="rounded-full border border-slate-200 px-5 py-2 text-sm text-slate-600 transition-colors duration-150 hover:border-(--accent) hover:text-(--accent) dark:border-slate-700 dark:text-slate-300"
+                >
+                  search on this device instead
+                </button>
+              )}
+              {loadError?.offline && !failedSearch && (
                 <button
                   type="button"
                   onClick={() => go("fjord://offline")}

@@ -12,7 +12,16 @@ export default function SearchPage() {
   const [response, setResponse] = useState<LocalSearchResponse | null>(null);
   const { mode } = useMode();
   const { bookmarks, isBookmarked, toggleBookmark } = useBookmarks();
+  const [provider, setProvider] = useState("the web search");
   useTitle(query || "search");
+
+  // the provider chosen in settings, by name
+  useEffect(() => {
+    window.electron?.searchSettings?.get().then((s) => {
+      const label = s.engine === "custom" ? "your search engine" : s.engines.find((e) => e.id === s.engine)?.label;
+      if (label) setProvider(label);
+    });
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -45,6 +54,7 @@ export default function SearchPage() {
       onOpen={open}
       onOpenUrl={go}
       onSearchWeb={() => dispatchSearch(query, "web")}
+      provider={provider}
     />
   );
 }

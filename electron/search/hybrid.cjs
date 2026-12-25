@@ -115,8 +115,10 @@ function searchLocal(query, key) {
   const lower = String(query).trim().toLowerCase();
   // the search itself was just added to the history; don't show it as its own result
   const rowsShown = rows.filter((row) => !(row.kind === "history" && row.title.toLowerCase() === lower));
-  // what is really saved on this computer comes before links that need a connection
-  rowsShown.sort((a, b) => Number(b.kind === "resource") - Number(a.kind === "resource"));
+  // what is really saved on this computer comes first, then packs, bookmarks and visited pages;
+  // past searches last (they only repeat a web search). within a group the index order stays
+  const RANK = { resource: 0, pack: 1, bookmark: 2, visit: 3, history: 4 };
+  rowsShown.sort((a, b) => (RANK[a.kind] ?? 5) - (RANK[b.kind] ?? 5));
   const results = rowsShown.map((row) => {
     const meta = row.meta ?? {};
     if (row.kind === "pack") {
