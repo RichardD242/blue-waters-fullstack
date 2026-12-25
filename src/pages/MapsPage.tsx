@@ -450,12 +450,13 @@ function CoverageLine({ map, coverage }: { map: LibraryItem | null; coverage: Ro
       </p>
     );
   }
-  const damaged = (coverage.maps[0]?.damaged ?? 0) > 0;
+  const first = coverage.maps[0];
+  const bad = (first?.damaged ?? 0) > 0 ? "damaged" : (first?.unsupported ?? 0) > 0 ? "webp, which isn't supported yet" : "";
   if (coverage.covered >= 1) return <p className="text-slate-600 dark:text-slate-300">the whole route is on this map</p>;
-  if (coverage.covered <= 0) return <p className={warn}>{damaged ? "this map's tiles along the route are damaged" : "this route is outside this map"}</p>;
+  if (coverage.covered <= 0) return <p className={warn}>{bad ? `this map's tiles along the route are ${bad}` : "this route is outside this map"}</p>;
   return (
     <p className={warn}>
-      {pct(coverage.covered)} of the route is on this map; the dashed part isn't{damaged ? " (some tiles there are damaged)" : ""}
+      {pct(coverage.covered)} of the route is on this map; the dashed part isn't{bad ? ` (some tiles there are ${bad})` : ""}
     </p>
   );
 }

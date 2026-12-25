@@ -69,7 +69,7 @@ function samples(parts) {
 
 const inside = ([lat, lon], b) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
 
-/** "ok" | "empty" | "missing" | "damaged" for the tile under this point */
+/** "ok" | "empty" | "missing" | "damaged" | "unsupported" for the tile under this point */
 async function tileState(map, check, point, memo) {
   if (!inside(point, check.bounds)) return "missing";
   const [x, y] = tileXY(point[0], point[1], check.zoom);
@@ -107,11 +107,12 @@ function gapsOf(runs, hits) {
   return gaps.filter((g) => g.length > 1 || hits.length === 1);
 }
 
-/** how one map covers the route's sample points: { hits, covered, damaged, empty } */
+/** how one map covers the route's sample points: { hits, covered, damaged, unsupported, empty } */
 async function oneMap(map, runs) {
   const check = usable(map);
   const hits = [];
   let damaged = 0;
+  let unsupported = 0;
   let empty = 0;
   const memo = new Map();
   for (const run of runs) {
@@ -119,11 +120,12 @@ async function oneMap(map, runs) {
       const state = check.ok ? await tileState(map, check, point, memo) : "missing";
       hits.push(state === "ok");
       if (state === "damaged") damaged++;
+      if (state === "unsupported") unsupported++;
       if (state === "empty") empty++;
     }
   }
   const n = hits.length;
-  return { hits, covered: n ? hits.filter(Boolean).length / n : 0, damaged, empty, zoom: check.ok ? check.zoom : null };
+  return { hits, covered: n ? hits.filter(Boolean).length / n : 0, damaged, unsupported, empty, zoom: check.ok ? check.zoom : null };
 }
 
 function routeRuns(route) {
@@ -153,7 +155,7 @@ function start(key, route, map) {
   running.set(
     key,
     (async () => oneMap(map, routeRuns(route)))()
-      .catch(() => ({ hits: [], covered: 0, damaged: 0, empty: 0, zoom: null, error: true }))
+      .catch(() => ({ hits: [], covered: 0, damaged: 0, unsupported: 0, empty: 0, zoom: null, error: true }))
       .then((result) => {
         cache.set(key, result);
         running.delete(key);
@@ -167,10 +169,10 @@ function start(key, route, map) {
 /**
  * the summary for a route and a set of maps:
  * { best: mapId | null, covered (by the best map), together (by all maps combined),
- *   maps: [{ mapId, covered, damaged, empty }] best first, gaps (of the best map), checked }
+ *   maps: [{ mapId, covered, damaged, unsupported, empty }] best first, gaps (of the best map), checked }
  */
 function summarise(route, maps, results, runs) {
-  const perMap = maps.map((m, i) => ({ mapId: m.id, covered: results[i].covered, damaged: results[i].damaged, empty: results[i].empty, error: results[i].error }));
+  const perMap = maps.map((m, i) => ({ mapId: m.id, covered: results[i].covered, damaged: results[i].damaged, unsupported: results[i].unsupported, empty: results[i].empty, error: results[i].error }));
   const order = perMap.map((_, i) => i).sort((a, b) => perMap[b].covered - perMap[a].covered);
   const bestIndex = order.length && perMap[order[0]].covered > 0 ? order[0] : -1;
   const n = Math.max(0, ...results.map((r) => r.hits.length));

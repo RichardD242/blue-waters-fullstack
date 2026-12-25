@@ -90,7 +90,7 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 
 **fjord maps** (`fjord://maps`, from offroad home, the menu, the library or a trip pack)
 
-- a large interactive map drawn by MapLibre GL JS from a local map file: protomaps `.pmtiles` vector maps (in a palette like a printed outdoor map: warm paper land, soft woods, calm water, brown dashed footpaths) and raster `.mbtiles` / `.pmtiles` with png, jpg or webp tiles. anything else is named as unsupported
+- a large interactive map drawn by MapLibre GL JS from a local map file: protomaps `.pmtiles` vector maps (in a palette like a printed outdoor map: warm paper land, soft woods, calm water, brown dashed footpaths) and raster `.mbtiles` / `.pmtiles` with png or jpg tiles. webp picture maps aren't supported yet (no reliable way to check their tiles); anything else is named as unsupported
 - an offline map of innsbruck and its surroundings ships with the app (OpenStreetMap data of 24 December 2026, 8 MB): add it with one click, verified by size and sha-256, never copied twice. future regions can be downloaded once over https from the catalog, with progress, cancel and retry; nothing is offered that doesn't exist
 - gpx routes (tracks, segments and routes) show on the map with distance, climb and waypoints; fit, zoom and a metric scale. the parts of a route no map covers are drawn dashed
 - the map reads its file only through a bounded byte-range bridge (a library map id, nothing else); fonts, symbols and the map worker ship inside the app. no server, no network: it works after a restart with wi-fi off

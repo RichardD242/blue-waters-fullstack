@@ -96,6 +96,7 @@ function routeCoverage(items) {
         mapId: result.best,
         mapIds: result.maps.filter((m) => m.covered > 0).map((m) => m.mapId),
         damaged: Boolean((best ?? result.maps[0])?.damaged),
+        unsupported: Boolean((best ?? result.maps[0])?.unsupported),
       };
     });
 }
@@ -120,12 +121,14 @@ function withDetails(pack) {
     if (problem) issues.push(`${item.title}: ${problem}`);
   }
   const titleOf = (mapId) => items.find((i) => i.id === mapId)?.title ?? "a map";
+  // tiles that are in the map but can't be used: damaged, or webp (not supported yet)
+  const badTiles = (r) => (r.damaged ? "damaged" : r.unsupported ? "webp, which isn't supported yet" : "");
   for (const r of routes) {
     if (r.state === "partial" && r.mapIds.length > 1) {
       issues.push(`${r.title}: no single map has the whole route. the best, ${titleOf(r.mapId)}, has ${percent(r.covered)}`);
-    } else if (r.state === "partial") issues.push(`${r.title}: only ${percent(r.covered)} of the route is on an offline map${r.damaged ? "; some of the map's tiles there are damaged" : ""}`);
-    else if (r.state === "map-needed") issues.push(r.damaged ? `${r.title}: the map's tiles along it are damaged` : `${r.title}: add the ${r.regionName} map to use it offline`);
-    else if (r.state === "route-only") issues.push(`${r.title}: ${r.damaged ? "the map's tiles along it are damaged" : "no offline map in this pack covers it"}`);
+    } else if (r.state === "partial") issues.push(`${r.title}: only ${percent(r.covered)} of the route is on an offline map${badTiles(r) ? `; some of the map's tiles there are ${badTiles(r)}` : ""}`);
+    else if (r.state === "map-needed") issues.push(badTiles(r) ? `${r.title}: the map's tiles along it are ${badTiles(r)}` : `${r.title}: add the ${r.regionName} map to use it offline`);
+    else if (r.state === "route-only") issues.push(`${r.title}: ${badTiles(r) ? `the map's tiles along it are ${badTiles(r)}` : "no offline map in this pack covers it"}`);
   }
   // maps that can't carry a route (too coarse) are said once, only when the pack has routes
   if (routes.length) {

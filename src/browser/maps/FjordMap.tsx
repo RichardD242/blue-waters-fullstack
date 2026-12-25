@@ -1,7 +1,7 @@
 // The interactive map: MapLibre GL JS drawing a local map file, with a route on top.
 // - vector maps (protomaps .pmtiles) are read through window.electron.maps.read: a library map id
 //   and a bounded byte range, nothing else. no network, no file paths in the page
-// - picture maps (.mbtiles, .pmtiles with png/jpg/webp tiles) use the app's own tile addresses
+// - picture maps (.mbtiles, .pmtiles with png or jpg tiles) use the app's own tile addresses
 // - stretches of the route without map coverage are drawn dashed
 // Loaded only when a map is shown (React.lazy), and everything is released when it closes.
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";

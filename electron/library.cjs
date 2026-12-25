@@ -324,6 +324,7 @@ function readMbtiles(file) {
       format = head[0] === 0x89 ? "png" : head[0] === 0xff ? "jpg" : head.toString("latin1").startsWith("RIFF") ? "webp" : head[0] === 0x1f ? "pbf" : "";
     }
     const vector = format === "pbf" || format === "mvt";
+    const webp = format === "webp";
     return {
       name: meta.name ?? "",
       description: meta.description ?? "",
@@ -333,7 +334,8 @@ function readMbtiles(file) {
       minzoom,
       maxzoom,
       tiles: Number(zooms.n),
-      ...(vector ? { error: "this is a vector map (pbf). fjord ranger can only show picture maps (png, jpg or webp) for now" } : {}),
+      ...(vector ? { error: "this is a vector map (pbf). as .mbtiles fjord ranger shows picture maps (png or jpg); vector maps work as protomaps .pmtiles" } : {}),
+      ...(webp ? { error: "webp picture maps aren't supported yet; picture maps need png or jpg tiles" } : {}),
     };
   } finally {
     db.close();

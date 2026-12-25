@@ -144,8 +144,10 @@ async function info(file) {
     else if (result.basemapVersion && !/^4\./.test(result.basemapVersion)) {
       result.error = `this map was made for protomaps basemap ${result.basemapVersion}; fjord ranger draws version 4 maps`;
     } else result.schema = "protomaps-v4";
-  } else if (!["png", "jpg", "webp"].includes(tileType)) {
-    result.error = `${tileType} map tiles aren't supported; picture maps need png, jpg or webp tiles`;
+  } else if (tileType === "webp") {
+    result.error = "webp picture maps aren't supported yet; picture maps need png or jpg tiles";
+  } else if (!["png", "jpg"].includes(tileType)) {
+    result.error = `${tileType} map tiles aren't supported; picture maps need png or jpg tiles`;
   }
   if (!(result.maxzoom >= result.minzoom) || result.bounds.some((v) => !Number.isFinite(v))) result.error ??= "this map file has no valid area";
   return result;

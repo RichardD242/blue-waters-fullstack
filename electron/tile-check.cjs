@@ -1,13 +1,14 @@
 // Is a map tile really usable? Used by the coverage check, so a damaged map never counts as offline.
-// - picture tiles (png, jpg, webp): the file structure is checked completely. png: every chunk's
+// - picture tiles (png, jpg): the file structure is checked completely. png: every chunk's
 //   checksum and the full image data (inflated and size-checked). jpg: the marker structure from
-//   start to end-of-image. webp: the container and its image chunk. png and jpg are then also
-//   decoded by Chromium's image decoder when running inside Electron
+//   start to end-of-image. both are then also decoded by Chromium's image decoder (inside Electron)
+// - webp tiles are "unsupported": Electron's image decoder can't decode webp, and a container check
+//   alone can't tell a real image from a damaged one, so webp never counts as offline coverage
 // - vector tiles (mvt): the protobuf is walked completely; a protomaps tile must hold land or water
 //   (every place on earth is one of them), so a tile without them is "empty", not usable
 // Tiles are small (a few kB to a few hundred kB); one tile is checked at a time.
 //
-// result: "ok" | "empty" | "damaged"
+// result: "ok" | "empty" | "damaged" | "unsupported"
 
 const zlib = require("node:zlib");
 
@@ -127,34 +128,7 @@ function jpgOk(buf) {
   return false;
 }
 
-// ---------- webp ----------
-
-function webpOk(buf) {
-  if (buf.length < 20 || buf.toString("latin1", 0, 4) !== "RIFF" || buf.toString("latin1", 8, 12) !== "WEBP") return false;
-  const riff = buf.readUInt32LE(4);
-  if (riff + 8 > buf.length || riff < 12) return false;
-  const end = riff + 8;
-  let off = 12;
-  let image = false;
-  while (off + 8 <= end) {
-    const type = buf.toString("latin1", off, off + 4);
-    const size = buf.readUInt32LE(off + 4);
-    const body = off + 8;
-    if (body + size > end) return false;
-    if (type === "VP8 ") {
-      if (size < 10 || buf[body + 3] !== 0x9d || buf[body + 4] !== 0x01 || buf[body + 5] !== 0x2a) return false;
-      if (!((buf.readUInt16LE(body + 6) & 0x3fff) > 0 && (buf.readUInt16LE(body + 8) & 0x3fff) > 0)) return false;
-      image = true;
-    } else if (type === "VP8L") {
-      if (size < 5 || buf[body] !== 0x2f) return false;
-      image = true;
-    }
-    off = body + size + (size & 1);
-  }
-  return image;
-}
-
-/** a picture tile: "ok" or "damaged" (an empty or unknown blob is damaged too) */
+/** a picture tile: "ok", "unsupported" (webp) or "damaged" (an empty or unknown blob is damaged too) */
 function picture(bytes) {
   const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes ?? []);
   let ok = false;
@@ -165,7 +139,9 @@ function picture(bytes) {
   } else if (buf[0] === 0xff) {
     ok = jpgOk(buf);
     decodable = true;
-  } else if (buf.toString("latin1", 0, 4) === "RIFF") ok = webpOk(buf);
+  } else if (buf.toString("latin1", 0, 4) === "RIFF" && buf.toString("latin1", 8, 12) === "WEBP") {
+    return "unsupported"; // no reliable decoder in the main process (see above)
+  }
   if (ok && decodable && nativeImage) {
     try {
       const image = nativeImage.createFromBuffer(buf);
@@ -256,4 +232,4 @@ function vector(bytes) {
   }
 }
 
-module.exports = { picture, vector, pngOk, jpgOk, webpOk };
+module.exports = { picture, vector, pngOk, jpgOk };

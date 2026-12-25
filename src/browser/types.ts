@@ -137,6 +137,7 @@ export interface TripPack {
     /** maps with any of the route */
     mapIds: string[];
     damaged?: boolean;
+    unsupported?: boolean;
     regionId?: string;
     regionName?: string;
     reason?: string;

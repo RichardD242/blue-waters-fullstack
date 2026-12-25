@@ -78,7 +78,7 @@ export interface RouteCoverage {
   /** share of the route on any of the maps together (not shown as one map) */
   together: number;
   /** every map checked, most coverage first */
-  maps: { mapId: string; covered: number; damaged: number; empty: number }[];
+  maps: { mapId: string; covered: number; damaged: number; unsupported: number; empty: number }[];
   checked: number;
   /** stretches the best map doesn't have */
   gaps: [number, number][][];
