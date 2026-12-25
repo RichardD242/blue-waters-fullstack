@@ -5,7 +5,7 @@ Offline map regions that ship with Fjord Ranger, and how they are made.
 ## what is here
 
 - `regions/innsbruck.pmtiles`: Innsbruck and surroundings (11.30–11.50 E, 47.20–47.33 N, zoom 0–15),
-  about 15 × 14 km: the city, the Inn valley, the Nordkette and Patscherkofel. 8.0 MB.
+  about 15 × 14 km: the city, the Inn valley, the Nordkette and Patscherkofel. 8,035,466 bytes (7.7 MB as the app shows it).
 - `catalog.json`: every region the app offers, with its size, SHA-256, coverage and data date. The app
   verifies size and checksum before a region becomes a map. Only regions listed here are offered.
 
