@@ -77,7 +77,7 @@ const FjordMap = forwardRef<FjordMapHandle, FjordMapProps>(function FjordMap({ m
   const latest = useRef({ route, gaps, map });
   latest.current = { route, gaps, map };
 
-  const fit = () => {
+  const fit = (animate = true) => {
     const m = instance.current;
     if (!m) return;
     const { route: r, map: item } = latest.current;
@@ -90,7 +90,7 @@ const FjordMap = forwardRef<FjordMapHandle, FjordMapProps>(function FjordMap({ m
     const height = container.current?.clientHeight ?? 600;
     const left = width > 900 ? 380 : 40;
     const padding = { top: Math.min(60, height * 0.1), bottom: Math.min(60, height * 0.1), left: Math.min(left, width * 0.4), right: Math.min(70, width * 0.1) };
-    m.fitBounds(target, { padding, maxZoom: 15.5, duration: 600 });
+    m.fitBounds(target, { padding, maxZoom: 15.5, duration: animate ? 600 : 0 });
   };
 
   useImperativeHandle(ref, () => ({
@@ -100,7 +100,7 @@ const FjordMap = forwardRef<FjordMapHandle, FjordMapProps>(function FjordMap({ m
   }));
 
   // one maplibre map per map file; switching files rebuilds it
-  const mapKey = map ? `${map.id}:${map.size}` : "none";
+  const mapKey = map ? `${map.id}:${map.size}:${map.updatedAt ?? map.savedAt}` : "none";
   useEffect(() => {
     const node = container.current;
     if (!node) return;
@@ -151,7 +151,7 @@ const FjordMap = forwardRef<FjordMapHandle, FjordMapProps>(function FjordMap({ m
       m.addLayer({ id: "route-line", type: "line", source: "route", filter: ["==", ["get", "kind"], "route"], layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ROUTE_COLOR, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 4.5] } });
       m.addLayer({ id: "route-gap", type: "line", source: "route", filter: ["==", ["get", "kind"], "gap"], layout: { "line-join": "round" }, paint: { "line-color": GAP_COLOR, "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 5], "line-dasharray": [1, 1.4] } });
       m.addLayer({ id: "route-start", type: "circle", source: "route", filter: ["==", ["get", "kind"], "start"], paint: { "circle-radius": 5, "circle-color": "#ffffff", "circle-stroke-color": ROUTE_COLOR, "circle-stroke-width": 2.5 } });
-      if (latest.current.route) fit();
+      if (latest.current.route) fit(false);
       onReady?.();
     });
     m.on("error", (event: { error?: { message?: string } }) => {
