@@ -41,6 +41,13 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** "1.0.1-beta.1" -> "1.0.1 Beta"; a stable "1.0.1" stays as it is */
+function displayVersion(version: string) {
+  const m = version.match(/^(\d+\.\d+\.\d+)(?:-(alpha|beta|rc)(?:\.\d+)?)?$/);
+  if (!m) return version;
+  return m[2] ? `${m[1]} ${m[2][0].toUpperCase()}${m[2].slice(1)}` : m[1];
+}
+
 function Row({ label, description, children }: { label: string; description?: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-4">
@@ -66,6 +73,10 @@ export default function SettingsPanel({
 }: SettingsPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
   const appState = useAppState();
+  const [version, setVersion] = useState("");
+  useEffect(() => {
+    window.electron?.page?.info().then((info) => setVersion(info.version ?? ""));
+  }, []);
   const appEnvironment = appState.environment;
   const [downloadFolder, setDownloadFolder] = useState("");
   useEffect(() => {
@@ -356,7 +367,7 @@ export default function SettingsPanel({
                 </Row>
               </Section>
               <Section title="About">
-                <Row label="Fjord Ranger">
+                <Row label="Fjord Ranger" description={version ? `${displayVersion(version)} (${version})` : undefined}>
                   <button type="button" onClick={() => window.location.assign("fjord://about")} className={buttonSecondary}>
                     about
                   </button>

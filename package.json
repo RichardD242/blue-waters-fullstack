@@ -2,7 +2,7 @@
   "name": "fjord-ranger",
   "productName": "Fjord Ranger",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1-beta.1",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {
@@ -66,9 +66,11 @@
     },
     "win": {
       "target": [
+        "zip",
         "nsis"
       ],
-      "icon": "public/fjordranger/logo.png"
+      "icon": "public/fjordranger/logo.png",
+      "artifactName": "Fjord-Ranger-${version}-win-${arch}.${ext}"
     },
     "mac": {
       "target": [
