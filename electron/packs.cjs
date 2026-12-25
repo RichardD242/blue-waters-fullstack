@@ -9,14 +9,19 @@ const path = require("node:path");
 const fs = require("node:fs");
 const zlib = require("node:zlib");
 const os = require("node:os");
-const { randomUUID } = require("node:crypto");
+const crypto = require("node:crypto");
+const { randomUUID } = crypto;
 const library = require("./library.cjs");
+const coverage = require("./coverage.cjs");
+const maps = require("./maps.cjs");
 
 const VERSION = 1;
 const PACK_FORMAT = "fjord-ranger-trip-pack";
 const MAX_PACK_FILE = 300 * 1024 * 1024; // compressed
 const MAX_PACK_CONTENT = 600 * 1024 * 1024; // uncompressed
 const MAX_RESOURCES = 200;
+// raw file bytes a pack may carry: base64 (+33%) must stay under MAX_PACK_CONTENT
+const MAX_EXPORT_BYTES = 400 * 1024 * 1024;
 
 const file = () => path.join(app.getPath("userData"), "packs.json");
 let packs = null;
@@ -44,7 +49,6 @@ const now = () => new Date().toISOString();
 const find = (id) => load().find((p) => p.id === id) ?? null;
 
 const contains = (a, b) => a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
-const overlaps = (a, b) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b[3] && a[3] >= b[1];
 const validBounds = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite);
 
 const KINDS = ["page", "pdf", "document", "note", "route", "map", "image"];
@@ -60,18 +64,32 @@ function resourceProblem(item) {
   return null;
 }
 
-/** does a map in this pack cover each route? "full" | "partial" | "none" */
+/**
+ * how well the maps in this pack cover each route, from the tiles that really exist along it
+ * (coverage.cjs). state: ready | partial | route-only | map-needed | invalid | checking
+ */
 function routeCoverage(items) {
-  const maps = items.filter((i) => i.kind === "map" && i.available && !i.meta?.error && validBounds(i.meta?.bounds));
+  const mapsHere = items.filter((i) => i.kind === "map");
+  const usableMaps = mapsHere.filter((m) => coverage.usable(m).ok);
   return items
-    .filter((i) => i.kind === "route" && validBounds(i.meta?.bounds))
+    .filter((i) => i.kind === "route")
     .map((route) => {
-      const full = maps.find((m) => contains(m.meta.bounds, route.meta.bounds));
-      const part = full ? null : maps.find((m) => overlaps(m.meta.bounds, route.meta.bounds));
-      const map = full ?? part;
-      return { id: route.id, title: route.title, coverage: full ? "full" : part ? "partial" : "none", map: map ? { id: map.id, title: map.title } : null };
+      const base = { id: route.id, title: route.title, covered: 0, mapIds: [] };
+      const problem = route.available ? resourceProblem(route) : "the route file is missing";
+      if (problem) return { ...base, state: "invalid", reason: problem };
+      // a region fjord ranger offers that would cover the whole route (by its area; checked once added)
+      const region = maps.catalog().find((r) => contains(r.bounds, route.meta.bounds));
+      const offer = region ? { regionId: region.id, regionName: region.name } : {};
+      if (usableMaps.length === 0) return { ...base, ...offer, state: region ? "map-needed" : "route-only" };
+      const result = coverage.peek(route, usableMaps);
+      if (!result) return { ...base, state: "checking" };
+      const covered = result.error ? 0 : result.covered;
+      const state = covered >= 1 ? "ready" : covered > 0 ? "partial" : region ? "map-needed" : "route-only";
+      return { ...base, ...offer, state, covered, mapIds: result.mapIds };
     });
 }
+
+const percent = (x) => `${Math.max(1, Math.min(99, Math.floor(x * 100)))}%`;
 
 /**
  * pack with its resources and an honest readiness. "ready" only when every file is really on this
@@ -91,15 +109,24 @@ function withDetails(pack) {
     if (problem) issues.push(`${item.title}: ${problem}`);
   }
   for (const r of routes) {
-    if (r.coverage === "none") issues.push(`${r.title} has no offline map in this pack`);
-    else if (r.coverage === "partial") issues.push(`${r.map.title} covers only part of ${r.title}`);
+    if (r.state === "partial") issues.push(`${r.title}: only ${percent(r.covered)} of the route is on an offline map`);
+    else if (r.state === "map-needed") issues.push(`${r.title}: add the ${r.regionName} map to use it offline`);
+    else if (r.state === "route-only") issues.push(`${r.title}: no offline map in this pack covers it`);
   }
+  // maps that can't carry a route (too coarse) are said once, only when the pack has routes
+  if (routes.length) {
+    for (const m of items.filter((i) => i.kind === "map" && i.available && !i.meta?.error)) {
+      const u = coverage.usable(m);
+      if (!u.ok) issues.push(`${m.title}: ${u.reason}`);
+    }
+  }
+  const checking = routes.some((r) => r.state === "checking");
   const total = items.length + missing;
   return {
     ...pack,
     resources: items,
     size: items.reduce((sum, i) => sum + (i.available ? i.size || 0 : 0), 0),
-    readiness: total === 0 ? "empty" : issues.length === 0 ? "ready" : "partial",
+    readiness: total === 0 ? "empty" : issues.length > 0 ? "partial" : checking ? "checking" : "ready",
     available,
     total,
     missing: absent,
@@ -223,6 +250,12 @@ function replaceItem(oldId, newId) {
 async function exportTo(id, target) {
   const pack = get(id);
   if (!pack) return { ok: false, error: "pack not found" };
+  // the whole pack is built in memory (base64 inside compressed json): check the size first
+  const rawBytes = pack.resources.reduce((sum, i) => sum + (i.kind === "note" || !i.available ? 0 : i.size || 0), 0);
+  if (rawBytes > MAX_EXPORT_BYTES) {
+    const mb = (n) => `${Math.round(n / 1024 / 1024)} MB`;
+    return { ok: false, error: `this pack is too big to share as one file: its files add up to ${mb(rawBytes)}, the limit is ${mb(MAX_EXPORT_BYTES)}. leave out the largest map and share it separately` };
+  }
   const resources = [];
   for (const item of pack.resources) {
     const source = item.kind === "note" ? null : library.filePath(item.id);
@@ -235,6 +268,7 @@ async function exportTo(id, target) {
       sourceUrl: item.sourceUrl,
       savedAt: item.savedAt,
       tags: item.tags,
+      ...(item.meta?.regionId ? { regionId: item.meta.regionId } : {}),
       body: item.kind === "note" ? item.body ?? "" : undefined,
       data: source ? fs.readFileSync(source).toString("base64") : undefined,
     });
@@ -281,7 +315,23 @@ async function importFrom(source) {
       if (!/^[a-z0-9]{1,8}$/.test(ext) || typeof r.data !== "string") continue;
       // never trust names from the file: write to our own temporary name
       const temp = path.join(tmp, `${randomUUID()}.${ext === "mhtml" ? "mhtml" : ext}`);
-      fs.writeFileSync(temp, Buffer.from(r.data, "base64"));
+      const data = Buffer.from(r.data, "base64");
+      fs.writeFileSync(temp, data);
+      if (r.kind === "map" || ext === "pmtiles") {
+        // the same map file is already in the library (for example the innsbruck region): use it, don't copy it again
+        const sha256 = crypto.createHash("sha256").update(data).digest("hex");
+        const same = library.list().find((i) => i.kind === "map" && i.available && i.size === data.length && i.meta?.sha256 === sha256);
+        if (same) {
+          idMap.set(r.ref, same.id);
+          continue;
+        }
+        const item = await library.addFile(temp, { title: r.title, sourceUrl: r.sourceUrl, savedAt: r.savedAt });
+        if (!item) continue;
+        const region = maps.catalog().find((g) => g.sha256 === sha256);
+        library.setMeta(item.id, { sha256, ...(region ? { regionId: region.id, dataDate: region.dataDate, license: region.license } : {}) });
+        idMap.set(r.ref, item.id);
+        continue;
+      }
       const item = ext === "mhtml" ? await importPage(temp, r) : await library.addFile(temp, { title: r.title, sourceUrl: r.sourceUrl, savedAt: r.savedAt });
       if (item) idMap.set(r.ref, item.id);
     }
@@ -315,9 +365,9 @@ function sampleGpx() {
   });
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Fjord Ranger sample">
-  <metadata><name>sample loop route</name><desc>a made-up example route for trying out trip packs, not a real trail</desc></metadata>
+  <metadata><name>demo loop, innsbruck</name><desc>a made-up demo line for trying out maps and trip packs. not a real trail and not a recommended hiking route</desc></metadata>
   <wpt lat="${points[0][0]}" lon="${points[0][1]}"><name>start</name></wpt>
-  <trk><name>sample loop route</name><trkseg>
+  <trk><name>demo loop, innsbruck</name><trkseg>
 ${points.map(([lat, lon]) => `    <trkpt lat="${lat.toFixed(5)}" lon="${lon.toFixed(5)}"></trkpt>`).join("\n")}
   </trkseg></trk>
 </gpx>
@@ -329,21 +379,24 @@ async function createSample() {
   try {
     const gpxFile = path.join(tmp, "sample-loop.gpx");
     fs.writeFileSync(gpxFile, sampleGpx());
-    const route = await library.addFile(gpxFile, { title: "sample loop route" });
+    const route = await library.addFile(gpxFile, { title: "demo loop, innsbruck (not a real trail)" });
+    // the real offline map of innsbruck that ships with fjord ranger (verified before it is added)
+    const map = await maps.install("innsbruck");
     const note = library.createNote({
       title: "about this sample",
-      body: "this is a sample trip pack. it shows how a pack keeps routes, saved pages, documents, notes and a checklist together, ready to use without internet. the route is made up. delete the pack whenever you like; its resources stay in your library until you delete them there.",
+      body: "this is a sample trip pack. it shows how a pack keeps a map, a route, saved pages, documents, notes and a checklist together for use without internet. the map is real (openstreetmap data of innsbruck). the route is a made-up demo line, not a trail and not a recommendation. delete the pack whenever you like; its resources stay in your library until you delete them there.",
     });
-    const pack = create({ name: "sample: day hike" });
+    const pack = create({ name: "sample: innsbruck" });
     const stored = find(pack.id);
     stored.sample = true;
-    stored.notes = "add your own saved pages, pdfs and maps to see what the pack looks like with real resources.";
-    stored.items = [route?.id, note.id].filter(Boolean);
+    stored.notes = "add your own saved pages, pdfs and routes to see what the pack looks like with real resources.";
+    stored.items = [map.ok ? map.item.id : null, route?.id, note.id].filter(Boolean);
     save();
+    // nothing is ticked off for you: the pack itself says whether the map really covers the route
     return setChecklist(pack.id, [
       { text: "water", done: false },
       { text: "rain jacket", done: false },
-      { text: "save the route and map for offline use", done: true },
+      { text: "check that the pack says ready offline", done: false },
     ]);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });

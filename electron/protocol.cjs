@@ -9,7 +9,7 @@ const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
 const SCHEME = "fjord";
-const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "about", "suggestions"];
+const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "maps", "about", "suggestions"];
 const DIST = path.resolve(__dirname, "..", "dist");
 
 /** must run before app "ready" */
@@ -52,8 +52,8 @@ function createHandler(devServerUrl) {
       try {
         const data = require("./library.cjs").readTile(tile[1], Number(tile[2]), Number(tile[3]), Number(tile[4]));
         if (!data) return new Response(null, { status: 404 });
-        const png = data[0] === 0x89;
-        return new Response(data, { headers: { "content-type": png ? "image/png" : "image/jpeg", "cache-control": "max-age=3600" } });
+        const type = data[0] === 0x89 ? "image/png" : data.subarray(0, 4).toString("latin1") === "RIFF" ? "image/webp" : "image/jpeg";
+        return new Response(data, { headers: { "content-type": type, "cache-control": "max-age=3600" } });
       } catch {
         return new Response(null, { status: 404 });
       }

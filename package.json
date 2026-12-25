@@ -16,6 +16,7 @@
   },
   "devDependencies": {
     "@fontsource/pt-serif": "^5.3.1",
+    "@protomaps/basemaps": "5.7.2",
     "@tailwindcss/vite": "^4.3.2",
     "@types/node": "^26.1.1",
     "@types/react": "^19.2.17",
@@ -23,9 +24,10 @@
     "@vitejs/plugin-react": "^6.0.3",
     "concurrently": "^10.1.0",
     "cross-env": "^10.1.0",
-    "electron": "^45.7.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "lucide-react": "^1.23.0",
+    "maplibre-gl": "6.22.0",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
     "tailwindcss": "^4.3.2",
@@ -34,7 +36,8 @@
     "wait-on": "^9.5.1"
   },
   "dependencies": {
-    "pdfjs-dist": "6.5.438"
+    "pdfjs-dist": "6.5.438",
+    "pmtiles": "4.5.0"
   },
   "build": {
     "appId": "com.richardd242.fjordranger",
@@ -94,6 +97,19 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     },
-    "publish": null
+    "publish": null,
+    "extraResources": [
+      {
+        "from": "maps/regions",
+        "to": "maps",
+        "filter": [
+          "*.pmtiles"
+        ]
+      },
+      {
+        "from": "maps/catalog.json",
+        "to": "maps/catalog.json"
+      }
+    ]
   }
 }

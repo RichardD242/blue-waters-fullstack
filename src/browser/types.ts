@@ -101,6 +101,8 @@ export interface RouteData {
   segments?: number;
   bounds: [number, number, number, number] | null;
   line: [number, number][];
+  /** each track segment on its own ([lat, lon]) */
+  parts?: [number, number][][];
 }
 
 export interface TripPack {
@@ -116,12 +118,22 @@ export interface TripPack {
   resources: LibraryItem[];
   size: number;
   /** based on the files really on this computer and on maps that cover the routes */
-  readiness: "empty" | "ready" | "partial";
+  readiness: "empty" | "ready" | "partial" | "checking";
   available: number;
   total: number;
   /** listed in the pack, but the file isn't on this computer */
   missing?: number;
-  routes?: { id: string; title: string; coverage: "full" | "partial" | "none"; map: { id: string; title: string } | null }[];
+  /** each route: does an offline map in this pack really cover it (from its tiles)? */
+  routes?: {
+    id: string;
+    title: string;
+    state: "ready" | "partial" | "route-only" | "map-needed" | "invalid" | "checking";
+    covered: number;
+    mapIds: string[];
+    regionId?: string;
+    regionName?: string;
+    reason?: string;
+  }[];
   /** why the pack isn't ready, in plain words */
   issues?: string[];
 }

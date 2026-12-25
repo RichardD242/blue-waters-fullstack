@@ -22,6 +22,7 @@ export function formatSize(bytes: number): string {
 export function readinessText(pack: TripPack): string {
   if (pack.readiness === "empty") return "nothing in it yet";
   if (pack.readiness === "ready") return "ready offline";
+  if (pack.readiness === "checking") return "checking the maps";
   if (pack.missing) return `${pack.total - pack.missing} of ${pack.total} available offline`;
   return "not ready yet";
 }

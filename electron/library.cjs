@@ -11,6 +11,7 @@ const fsp = require("node:fs/promises");
 const { randomUUID } = require("node:crypto");
 const { pathToFileURL, fileURLToPath } = require("node:url");
 const pdfText = require("./pdf-text.cjs");
+const pmtilesFile = require("./pmtiles-file.cjs");
 
 const VERSION = 1;
 const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
@@ -25,6 +26,7 @@ const KIND_BY_EXT = {
   htm: "document",
   gpx: "route",
   mbtiles: "map",
+  pmtiles: "map",
   png: "image",
   jpg: "image",
   jpeg: "image",
@@ -269,6 +271,8 @@ function readGpx(text, { withLine = false } = {}) {
     const all = segments.flat();
     const step = Math.max(1, Math.ceil(all.length / MAX_LINE_POINTS));
     info.line = all.filter((_p, i) => i % step === 0 || i === all.length - 1).map((p) => [p.lat, p.lon]);
+    // each segment on its own: the gap between two track segments is not part of the route
+    info.parts = segments.map((seg) => seg.filter((_p, i) => i % step === 0 || i === seg.length - 1).map((p) => [p.lat, p.lon]));
   }
   return info;
 }
@@ -338,8 +342,8 @@ function readMbtiles(file) {
 
 /** one tile of an mbtiles map (z/x/y in the usual "xyz" scheme; mbtiles stores tms rows) */
 const tileDbs = new Map();
-function readTile(id, z, x, y) {
-  const item = load().find((i) => i.id === id && i.kind === "map");
+function mbtilesDb(id) {
+  const item = load().find((i) => i.id === id && i.kind === "map" && i.fileType === "mbtiles");
   if (!item) return null;
   let db = tileDbs.get(id);
   if (!db) {
@@ -347,8 +351,26 @@ function readTile(id, z, x, y) {
     db = new DatabaseSync(filePath(item), { readOnly: true });
     tileDbs.set(id, db);
   }
+  return db;
+}
+
+function readTile(id, z, x, y) {
+  const db = mbtilesDb(id);
+  if (!db) return null;
   const row = db.prepare("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?").get(z, x, (1 << z) - 1 - y);
   return row ? Buffer.from(row.tile_data) : null;
+}
+
+/** a picture tile that is really there (an empty blob is not a tile) */
+function hasMbtilesTile(id, z, x, y) {
+  try {
+    const db = mbtilesDb(id);
+    if (!db) return false;
+    const row = db.prepare("SELECT length(tile_data) AS n FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?").get(z, x, (1 << z) - 1 - y);
+    return Boolean(row && row.n > 0);
+  } catch {
+    return false;
+  }
 }
 
 function closeTiles(id) {
@@ -559,14 +581,18 @@ async function describe(item) {
     item.meta = info.points === 0 && info.waypoints.length === 0 ? { ...info, error: "this file has no track, route or waypoints" } : info;
     if (info.name) item.title = info.name;
     writeText(item, [info.name, info.description, ...info.waypoints].join(" "));
+  } else if (item.kind === "map" && item.fileType === "pmtiles") {
+    const info = await pmtilesFile.info(file);
+    item.meta = { ...(item.meta?.regionId ? { regionId: item.meta.regionId } : {}), ...info };
+    writeText(item, [item.title, info.description, info.attribution].join(" "));
   } else if (item.kind === "map") {
     try {
       const info = readMbtiles(file);
-      item.meta = info;
+      item.meta = { format: "mbtiles", ...info };
       if (info.name) item.title = info.name;
       writeText(item, [info.name, info.description, info.attribution].join(" "));
     } catch {
-      item.meta = { error: "not a readable mbtiles file" };
+      item.meta = { format: "mbtiles", error: "not a readable mbtiles file" };
     }
   }
 }
@@ -582,6 +608,16 @@ function createNote({ title, body }) {
 }
 
 // ---------- editing ----------
+
+/** fields the app itself keeps about an item (for example which map region it is) */
+function setMeta(id, patch) {
+  load();
+  const item = items.find((i) => i.id === id);
+  if (!item) return null;
+  item.meta = { ...(item.meta ?? {}), ...patch };
+  changed(item);
+  return publicItem(item);
+}
 
 function update(id, patch) {
   load();
@@ -604,15 +640,19 @@ function update(id, patch) {
 function removeFiles(item) {
   closeTiles(item.id);
   const file = filePath(item);
+  if (file && item.fileType === "pmtiles") pmtilesFile.close(file);
   if (file) fs.rmSync(file, { force: true });
   fs.rmSync(textPath(item), { force: true });
   if (item.fileType !== "txt") fs.rmSync(oldTextPath(item), { force: true });
 }
 
-function remove(id) {
+async function remove(id) {
   load();
   const item = items.find((i) => i.id === id);
   if (!item) return false;
+  // windows can't delete a file that is still open
+  const file = filePath(item);
+  if (file && item.fileType === "pmtiles") await pmtilesFile.close(file);
   removeFiles(item);
   items = items.filter((i) => i.id !== id);
   changed(item, true);
@@ -668,10 +708,13 @@ module.exports = {
   remove,
   clearAll,
   /** before a restore: let go of open map files */
-  closeFiles: () => {
+  closeFiles: async () => {
     pdfQueue.length = 0;
     for (const id of [...tileDbs.keys()]) closeTiles(id);
+    await pmtilesFile.closeAll();
   },
+  setMeta,
+  hasMbtilesTile,
   isLibraryFile,
   itemForUrl,
   filePath: (id) => {

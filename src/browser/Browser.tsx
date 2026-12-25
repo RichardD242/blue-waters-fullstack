@@ -201,6 +201,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
     { item: { label: "history" }, run: () => go("fjord://history") },
     { item: { label: "downloads" }, run: () => go("fjord://downloads") },
     { item: { label: "offline library" }, run: () => go("fjord://offline") },
+    { item: { label: "maps" }, run: () => go("fjord://maps") },
     { item: { label: "trip packs" }, run: () => go("fjord://packs") },
     { item: { label: "reopen closed tab", disabled: !snapshot.canReopen }, run: () => api?.reopen() },
     { item: { label: "settings" }, run: () => go("fjord://settings") },

@@ -51,6 +51,32 @@ export interface BackupSummary {
   packs?: number;
 }
 
+/** an offline map region fjord ranger offers (maps/catalog.json), with what is true right now */
+export interface MapRegion {
+  id: string;
+  name: string;
+  source: "bundled" | "url";
+  size: number;
+  bounds: [number, number, number, number];
+  minzoom: number;
+  maxzoom: number;
+  dataDate: string;
+  attribution: string;
+  license: string;
+  itemId: string | null;
+  status: "available" | "downloading" | "installing" | "failed" | "cancelled" | "installed";
+  received: number;
+  error: string;
+}
+
+export interface RouteCoverage {
+  covered: number;
+  checked: number;
+  gaps: [number, number][][];
+  mapIds: string[];
+  error?: boolean;
+}
+
 export interface Favorite {
   title: string;
   url: string;
@@ -112,6 +138,16 @@ export interface ElectronBridge {
       { ok: true; token: string; file: string; createdAt: string; summary: BackupSummary } | { ok: false; error: string } | null
     >;
     restore: (token: string) => Promise<{ ok: true; safety: string } | { ok: false; error: string }>;
+  };
+  /** fjord pages: offline map regions and the map view's bounded read bridge */
+  maps?: {
+    regions: () => Promise<MapRegion[]>;
+    install: (regionId: string) => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
+    cancel: (regionId: string) => void;
+    dismiss: (regionId: string) => void;
+    read: (itemId: string, offset: number, length: number) => Promise<Uint8Array>;
+    coverage: (routeId: string, mapIds: string[]) => Promise<RouteCoverage | null>;
+    onChanged: (callback: (regions: MapRegion[]) => void) => Unsubscribe;
   };
   /** fjord pages: favorites on the home page, per environment */
   favorites?: {

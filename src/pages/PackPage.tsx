@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Backpack, Check, Copy, FilePlus2, Library, Share2, Trash2, WifiOff, X } from "lucide-react";
+import { ArrowLeft, Backpack, Check, Copy, FilePlus2, Library, Map as MapIcon, Share2, Trash2, WifiOff, X } from "lucide-react";
 import type { LibraryItem, LibraryKind, TripPack } from "../browser/types.ts";
 import { formatSize, readinessText } from "./usePacks.ts";
 import { go, useTitle } from "./usePage.ts";
@@ -32,6 +32,18 @@ export default function PackPage({ id }: { id: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState("");
   const notesTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [adding, setAdding] = useState(false);
+  // a route in this pack that an offered region would cover, but the map isn't in the pack yet
+  const neededRegion = pack?.routes?.find((r) => r.state === "map-needed" && r.regionId) ?? null;
+
+  /** adds the region's map to the library (once) and to this pack */
+  async function addRegion(regionId: string) {
+    setAdding(true);
+    const result = await window.electron?.maps?.install(regionId);
+    setAdding(false);
+    if (result?.ok) await bridge?.addItems?.(id, [result.item.id]);
+    else if (result) setNotice(result.error);
+  }
   useTitle(pack?.name ?? "trip pack");
 
   useEffect(() => {
@@ -138,9 +150,19 @@ export default function PackPage({ id }: { id: string }) {
               ))}
             </ul>
           )}
+          {neededRegion && (
+            <button type="button" onClick={() => addRegion(neededRegion.regionId!)} disabled={adding} className="self-start text-sm text-(--accent) hover:underline disabled:opacity-50">
+              {adding ? "adding the map" : `add the ${neededRegion.regionName} map to this pack`}
+            </button>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">
+          {pack.resources.some((r) => r.kind === "map" || r.kind === "route") && (
+            <button type="button" onClick={() => go(`fjord://maps?pack=${id}`)} className={secondary}>
+              <MapIcon size={15} /> open map
+            </button>
+          )}
           <button type="button" onClick={() => setPicking((v) => !v)} className={secondary} aria-expanded={picking}>
             <Library size={15} /> add from library
           </button>
@@ -255,7 +277,13 @@ export default function PackPage({ id }: { id: string }) {
                       <p className="flex flex-wrap gap-x-3 text-sm text-slate-400 dark:text-slate-500">
                         <span>{KIND_LABEL[item.kind]}</span>
                         {item.size > 0 && <span>{formatSize(item.size)}</span>}
-                        {item.available ? <span>available offline</span> : <span className="text-red-500">file missing</span>}
+                        {!item.available ? (
+                          <span className="text-red-500">file missing</span>
+                        ) : item.kind === "route" ? (
+                          <RouteState route={pack.routes?.find((r) => r.id === item.id)} />
+                        ) : (
+                          <span>available offline</span>
+                        )}
                       </p>
                     </div>
                     <button
@@ -344,4 +372,23 @@ export default function PackPage({ id }: { id: string }) {
       </div>
     </main>
   );
+}
+
+/** what a route in this pack can do offline, in a few words */
+function RouteState({ route }: { route?: NonNullable<TripPack["routes"]>[number] }) {
+  if (!route) return <span>available offline</span>;
+  switch (route.state) {
+    case "ready":
+      return <span>on an offline map</span>;
+    case "checking":
+      return <span>checking the map</span>;
+    case "partial":
+      return <span className="text-amber-700 dark:text-amber-400">{Math.max(1, Math.floor(route.covered * 100))}% on an offline map</span>;
+    case "map-needed":
+      return <span className="text-amber-700 dark:text-amber-400">map not added yet</span>;
+    case "invalid":
+      return <span className="text-amber-700 dark:text-amber-400">can't be used</span>;
+    default:
+      return <span className="text-amber-700 dark:text-amber-400">route only, no map</span>;
+  }
 }

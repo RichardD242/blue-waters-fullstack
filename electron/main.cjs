@@ -17,6 +17,8 @@ const bookmarksIo = require("./bookmarks-io.cjs");
 const permissions = require("./permissions.cjs");
 const chromeImport = require("./chrome-import.cjs");
 const backup = require("./backup.cjs");
+const maps = require("./maps.cjs");
+const coverage = require("./coverage.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -561,6 +563,8 @@ packs.setOnChange(() => {
   hybrid.reindexLibrary();
   broadcastData("packs");
 });
+// a coverage check finished: pack readiness may have changed
+coverage.setOnChange(() => broadcastData("packs"));
 
 /** search inside the library only (the library page's search field) */
 handle("library:search", ["fjord"], (_event, _kind, query) => {
@@ -596,11 +600,35 @@ handle("library:refresh", ["fjord"], async (_event, _kind, id) => {
 function openLibraryItem(event, kind, id) {
   const item = library.get(String(id));
   if (!item) return false;
-  const viewer = ["note", "route", "map"].includes(item.kind);
-  if (!viewer && !item.available) return false;
-  navigateFor(event, kind, viewer ? `fjord://offline/${item.id}` : item.fileUrl);
+  // routes and maps open in fjord maps; notes in their own editor; everything else in the offline viewer
+  if (item.kind === "route" || item.kind === "map") {
+    navigateFor(event, kind, `fjord://maps?item=${encodeURIComponent(item.id)}`);
+    return true;
+  }
+  if (item.kind !== "note" && !item.available) return false;
+  navigateFor(event, kind, item.kind === "note" ? `fjord://offline/${item.id}` : item.fileUrl);
   return true;
 }
+
+// ---------- fjord maps ----------
+
+maps.onChange(() => {
+  for (const wc of fjordContents()) wc.send("maps:changed", maps.regions());
+});
+handle("maps:regions", ["fjord"], () => maps.regions());
+handle("maps:install", ["fjord"], (_event, _kind, regionId) => maps.install(String(regionId)));
+listen("maps:cancel", ["fjord"], (_event, regionId) => maps.cancel(String(regionId)));
+listen("maps:dismiss", ["fjord"], (_event, regionId) => maps.dismiss(String(regionId)));
+// the map view reads map files only here: a library map id and a bounded byte range
+handle("maps:read", ["fjord"], async (_event, _kind, itemId, offset, length) => new Uint8Array(await maps.readRange(itemId, offset, length)));
+// which parts of a route the chosen maps really cover (the map view draws the gaps)
+handle("maps:coverage", ["fjord"], async (_event, _kind, routeId, mapIds) => {
+  const route = library.get(String(routeId));
+  if (!route || route.kind !== "route" || !route.available) return null;
+  const chosen = (Array.isArray(mapIds) ? mapIds : []).map((id) => library.get(String(id))).filter((m) => m?.kind === "map" && coverage.usable(m).ok);
+  if (chosen.length === 0) return { covered: 0, checked: 0, gaps: [], mapIds: [] };
+  return coverage.get(route, chosen);
+});
 
 handle("library:list", ["fjord"], () => library.list());
 handle("library:get", ["fjord"], (_event, _kind, id) => library.get(String(id)));
@@ -862,7 +890,7 @@ handle("backup:restore", ["fjord"], async (_event, _kind, token) => {
   // let go of everything that holds files open and stop saving tabs, then swap the data
   tabs?.saveNow();
   if (tabs) tabs.frozen = true;
-  library.closeFiles();
+  await library.closeFiles();
   localIndex.close();
   const result = await backup.restore(file);
   if (!result.ok) {

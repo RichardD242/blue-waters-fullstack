@@ -54,6 +54,15 @@ if (window.location.protocol === "fjord:") {
       refresh: (id) => ipcRenderer.invoke("library:refresh", String(id)),
       onChanged: on("data:changed"),
     },
+    maps: {
+      regions: () => ipcRenderer.invoke("maps:regions").catch(() => []),
+      install: (regionId) => ipcRenderer.invoke("maps:install", String(regionId)),
+      cancel: (regionId) => ipcRenderer.send("maps:cancel", String(regionId)),
+      dismiss: (regionId) => ipcRenderer.send("maps:dismiss", String(regionId)),
+      read: (itemId, offset, length) => ipcRenderer.invoke("maps:read", String(itemId), Number(offset), Number(length)),
+      coverage: (routeId, mapIds) => ipcRenderer.invoke("maps:coverage", String(routeId), Array.isArray(mapIds) ? mapIds.map(String) : []),
+      onChanged: on("maps:changed"),
+    },
     packs: {
       list: () => ipcRenderer.invoke("packs:list"),
       get: (id) => ipcRenderer.invoke("packs:get", String(id)),

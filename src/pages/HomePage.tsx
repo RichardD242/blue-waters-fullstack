@@ -36,9 +36,14 @@ export default function HomePage({ settings = false }: { settings?: boolean }) {
             ))}
           </ul>
         ) : null}
-        <button type="button" onClick={() => go("fjord://packs")} className="text-sm text-(--accent) hover:underline">
-          {packs && packs.length > 0 ? "all trip packs" : "make a trip pack"}
-        </button>
+        <div className="flex items-center gap-6">
+          <button type="button" onClick={() => go("fjord://maps")} className="text-sm text-(--accent) hover:underline">
+            maps
+          </button>
+          <button type="button" onClick={() => go("fjord://packs")} className="text-sm text-(--accent) hover:underline">
+            {packs && packs.length > 0 ? "all trip packs" : "make a trip pack"}
+          </button>
+        </div>
       </div>
     ) : undefined;
 
