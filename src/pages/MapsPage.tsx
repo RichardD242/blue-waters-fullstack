@@ -52,7 +52,8 @@ export default function MapsPage() {
   const [routeId, setRouteId] = useState<string | null>(null);
   const [route, setRoute] = useState<RouteData | null>(null);
   const [coverage, setCoverage] = useState<RouteCoverage | null>(null);
-  const [panelOpen, setPanelOpen] = useState(true);
+  // on short windows the map comes first: the panel starts folded (one click opens it)
+  const [panelOpen, setPanelOpen] = useState(() => window.innerHeight >= 560);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [notice, setNotice] = useState("");
   const [mapError, setMapError] = useState("");

@@ -45,7 +45,10 @@ function createHandler(devServerUrl) {
     }
 
     // offline map tiles: fjord://offline/tiles/<map id>/<z>/<x>/<y>, read from the user's mbtiles file
-    const tile = url.hostname === "offline" && url.pathname.match(/^\/tiles\/([0-9a-f-]{36})\/(\d{1,2})\/(\d+)\/(\d+)$/i);
+    // (also as /offline/tiles/… on any fjord page's own host, so the map view loads them same-origin)
+    const tile =
+      (url.hostname === "offline" && url.pathname.match(/^\/tiles\/([0-9a-f-]{36})\/(\d{1,2})\/(\d+)\/(\d+)$/i)) ||
+      url.pathname.match(/^\/offline\/tiles\/([0-9a-f-]{36})\/(\d{1,2})\/(\d+)\/(\d+)$/i);
     if (tile) {
       // only fjord pages may load a user's map tiles, never a website
       if (request.referrer && !request.referrer.startsWith("fjord://")) return notFound();
