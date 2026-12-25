@@ -69,11 +69,19 @@ export interface MapRegion {
   error: string;
 }
 
+/** how maps cover a route, from their real tiles; each map on its own (the view shows one at a time) */
 export interface RouteCoverage {
+  /** the map with the most of the route, or null if none has any */
+  best: string | null;
+  /** share of the route on the best map, 0..1 */
   covered: number;
+  /** share of the route on any of the maps together (not shown as one map) */
+  together: number;
+  /** every map checked, most coverage first */
+  maps: { mapId: string; covered: number; damaged: number; empty: number }[];
   checked: number;
+  /** stretches the best map doesn't have */
   gaps: [number, number][][];
-  mapIds: string[];
   error?: boolean;
 }
 

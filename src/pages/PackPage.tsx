@@ -383,7 +383,11 @@ function RouteState({ route }: { route?: NonNullable<TripPack["routes"]>[number]
     case "checking":
       return <span>checking the map</span>;
     case "partial":
-      return <span className="text-amber-700 dark:text-amber-400">{Math.max(1, Math.floor(route.covered * 100))}% on an offline map</span>;
+      return (
+        <span className="text-amber-700 dark:text-amber-400">
+          {Math.max(1, Math.min(99, Math.floor(route.covered * 100)))}% {route.mapIds.length > 1 ? "on the best map, split across maps" : "on an offline map"}
+        </span>
+      );
     case "map-needed":
       return <span className="text-amber-700 dark:text-amber-400">map not added yet</span>;
     case "invalid":

@@ -631,7 +631,7 @@ handle("maps:coverage", ["fjord"], async (_event, _kind, routeId, mapIds) => {
   const route = library.get(String(routeId));
   if (!route || route.kind !== "route" || !route.available) return null;
   const chosen = (Array.isArray(mapIds) ? mapIds : []).map((id) => library.get(String(id))).filter((m) => m?.kind === "map" && coverage.usable(m).ok);
-  if (chosen.length === 0) return { covered: 0, checked: 0, gaps: [], mapIds: [] };
+  if (chosen.length === 0) return { best: null, covered: 0, together: 0, maps: [], checked: 0, gaps: [] };
   return coverage.get(route, chosen);
 });
 
@@ -896,6 +896,7 @@ handle("backup:restore", ["fjord"], async (_event, _kind, token) => {
   tabs?.saveNow();
   if (tabs) tabs.frozen = true;
   await library.closeFiles();
+  coverage.clear(); // files may be replaced in place
   localIndex.close();
   const result = await backup.restore(file);
   if (!result.ok) {

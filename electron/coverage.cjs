@@ -1,18 +1,20 @@
-// Does an offline map really cover a route? Checked from the tiles that exist in the map files,
-// never from a map's declared bounds alone.
+// Does an offline map really cover a route? Checked from the tiles in the map file, never from a
+// map's declared bounds alone.
 //
 // - the route is walked segment by segment (gaps between gpx track segments are not route) and
 //   sampled every SAMPLE_KM
-// - a point is covered when a usable map has a tile there at its check zoom: the map's own maximum
-//   zoom, capped at CHECK_ZOOM (the map view overzooms beyond that, so that is enough detail)
-// - vector maps may leave out tiles that would be empty (tippecanoe and others do). A missing vector
-//   tile counts as covered only if its parent tile exists and the point is inside the map's area.
-//   picture (raster) maps have no such convention: a missing tile is missing
+// - a point is covered by a map when that map has a usable tile there at its check zoom: the map's
+//   own maximum zoom, capped at CHECK_ZOOM (the map view overzooms beyond that). usable means the
+//   tile is in the file and its contents check out (tile-check.cjs): damaged, cut-off or empty
+//   tiles never count, and a parent tile doesn't stand in for a missing detailed one
+// - each map is judged on its own: the map view shows one map at a time, so a route is only fully
+//   covered when one map has all of it. what several maps would cover together is reported too
 // - maps that only go up to an overview zoom (below MIN_DETAIL_ZOOM) never count as route coverage
 
 const fs = require("node:fs");
 const library = require("./library.cjs");
 const pmtilesFile = require("./pmtiles-file.cjs");
+const tileCheck = require("./tile-check.cjs");
 
 const SAMPLE_KM = 0.1;
 const CHECK_ZOOM = 14;
@@ -67,114 +69,149 @@ function samples(parts) {
 
 const inside = ([lat, lon], b) => lon >= b[0] && lon <= b[2] && lat >= b[1] && lat <= b[3];
 
-/** is there a tile for this point in this map? (memoised per tile) */
-async function tileThere(map, check, point, memo) {
-  if (!inside(point, check.bounds)) return false;
-  const file = library.filePath(map.id);
+/** "ok" | "empty" | "missing" | "damaged" for the tile under this point */
+async function tileState(map, check, point, memo) {
+  if (!inside(point, check.bounds)) return "missing";
   const [x, y] = tileXY(point[0], point[1], check.zoom);
-  const key = `${map.id}/${check.zoom}/${x}/${y}`;
+  const key = `${check.zoom}/${x}/${y}`;
   if (memo.has(key)) return memo.get(key);
-  let found;
-  if (map.meta.format === "pmtiles") {
-    found = await pmtilesFile.hasTile(file, check.zoom, x, y);
-    if (!found && check.kind === "vector") {
-      const [px, py] = tileXY(point[0], point[1], check.zoom - 1);
-      found = await pmtilesFile.hasTile(file, check.zoom - 1, px, py); // an omitted empty tile
-    }
-  } else {
-    found = library.hasMbtilesTile(map.id, check.zoom, x, y);
-  }
-  memo.set(key, found);
-  return found;
+  const tile = map.meta.format === "pmtiles" ? await pmtilesFile.getTile(library.filePath(map.id), check.zoom, x, y) : library.mbtilesTile(map.id, check.zoom, x, y);
+  let state;
+  if (tile.missing) state = "missing";
+  else if (tile.damaged) state = "damaged";
+  else state = check.kind === "vector" ? tileCheck.vector(tile.bytes) : tileCheck.picture(tile.bytes);
+  memo.set(key, state);
+  return state;
 }
 
-/**
- * coverage of one route by a set of maps:
- * { covered: 0..1, checked: number of points, gaps: [[ [lat, lon], … ], …], zoom: {mapId: z}, mapIds }
- */
-async function compute(route, maps) {
-  const file = library.filePath(route.id);
-  const gpx = library.readGpx(fs.readFileSync(file, "utf8"), { withLine: true });
-  const parts = (gpx.parts ?? []).filter((p) => p.length > 0);
-  const usableMaps = maps.map((m) => ({ map: m, check: usable(m) })).filter((u) => u.check.ok);
-  const memo = new Map();
-  let total = 0;
-  let hit = 0;
+/** gaps: runs of uncovered points, each joined to its covered neighbours so the dashes connect */
+function gapsOf(runs, hits) {
   const gaps = [];
-  const used = new Set();
-  for (const run of samples(parts)) {
-    // a stretch without map: from the last covered point to the next covered one
+  let k = 0;
+  for (const run of runs) {
     let gap = null;
-    for (let i = 0; i < run.length; i++) {
-      const point = run[i];
-      total++;
-      let ok = false;
-      for (const { map, check } of usableMaps) {
-        if (await tileThere(map, check, point, memo)) {
-          ok = true;
-          used.add(map.id);
-          break;
-        }
-      }
-      if (ok) {
-        hit++;
+    for (let i = 0; i < run.length; i++, k++) {
+      if (hits[k]) {
         if (gap) {
-          gap.push(point);
+          gap.push(run[i]);
           gaps.push(gap);
           gap = null;
         }
       } else {
         if (!gap) gap = i > 0 ? [run[i - 1]] : [];
-        gap.push(point);
+        gap.push(run[i]);
       }
     }
     if (gap) gaps.push(gap);
   }
-  return {
-    covered: total ? hit / total : 0,
-    checked: total,
-    gaps: gaps.filter((g) => g.length > 1 || total === 1),
-    zoom: Object.fromEntries(usableMaps.map((u) => [u.map.id, u.check.zoom])),
-    mapIds: [...used],
-  };
+  return gaps.filter((g) => g.length > 1 || hits.length === 1);
 }
 
-// ---------- cache: packs ask synchronously; the answer is "checking" until the tiles were read ----------
+/** how one map covers the route's sample points: { hits, covered, damaged, empty } */
+async function oneMap(map, runs) {
+  const check = usable(map);
+  const hits = [];
+  let damaged = 0;
+  let empty = 0;
+  const memo = new Map();
+  for (const run of runs) {
+    for (const point of run) {
+      const state = check.ok ? await tileState(map, check, point, memo) : "missing";
+      hits.push(state === "ok");
+      if (state === "damaged") damaged++;
+      if (state === "empty") empty++;
+    }
+  }
+  const n = hits.length;
+  return { hits, covered: n ? hits.filter(Boolean).length / n : 0, damaged, empty, zoom: check.ok ? check.zoom : null };
+}
 
-const cache = new Map(); // key -> result
+function routeRuns(route) {
+  const gpx = library.readGpx(fs.readFileSync(library.filePath(route.id), "utf8"), { withLine: true });
+  return samples((gpx.parts ?? []).filter((p) => p.length > 0));
+}
+
+// ---------- cache: one entry per (route, map); keyed on the files as they are on disk ----------
+
+const cache = new Map(); // key -> per-map result
 const running = new Map(); // key -> promise
 let notify = () => {};
 
-const stamp = (item) => `${item.id}:${item.size}:${item.updatedAt ?? item.savedAt}:${item.available ? 1 : 0}`;
-const keyFor = (route, maps) => `${stamp(route)}|${maps.map(stamp).sort().join(",")}`;
-
-/** the result if known; otherwise starts the check and returns null (call again after notify) */
-function peek(route, maps) {
-  const key = keyFor(route, maps);
-  if (cache.has(key)) return cache.get(key);
-  if (!running.has(key)) {
-    running.set(
-      key,
-      compute(route, maps)
-        .catch(() => ({ covered: 0, checked: 0, gaps: [], zoom: {}, mapIds: [], error: true }))
-        .then((result) => {
-          cache.set(key, result);
-          running.delete(key);
-          if (cache.size > 200) cache.delete(cache.keys().next().value);
-          notify();
-          return result;
-        }),
-    );
+function stamp(item) {
+  let disk = "gone";
+  try {
+    const st = fs.statSync(library.filePath(item.id));
+    disk = `${st.size}:${st.mtimeMs}`;
+  } catch {
+    // missing file: its own stamp
   }
-  return null;
+  return `${item.id}:${disk}:${item.updatedAt ?? item.savedAt}:${item.meta?.error ? 1 : 0}`;
 }
 
-/** the result, waiting for it if needed (map view) */
+function start(key, route, map) {
+  if (cache.has(key) || running.has(key)) return;
+  running.set(
+    key,
+    (async () => oneMap(map, routeRuns(route)))()
+      .catch(() => ({ hits: [], covered: 0, damaged: 0, empty: 0, zoom: null, error: true }))
+      .then((result) => {
+        cache.set(key, result);
+        running.delete(key);
+        while (cache.size > 300) cache.delete(cache.keys().next().value);
+        notify();
+        return result;
+      }),
+  );
+}
+
+/**
+ * the summary for a route and a set of maps:
+ * { best: mapId | null, covered (by the best map), together (by all maps combined),
+ *   maps: [{ mapId, covered, damaged, empty }] best first, gaps (of the best map), checked }
+ */
+function summarise(route, maps, results, runs) {
+  const perMap = maps.map((m, i) => ({ mapId: m.id, covered: results[i].covered, damaged: results[i].damaged, empty: results[i].empty, error: results[i].error }));
+  const order = perMap.map((_, i) => i).sort((a, b) => perMap[b].covered - perMap[a].covered);
+  const bestIndex = order.length && perMap[order[0]].covered > 0 ? order[0] : -1;
+  const n = Math.max(0, ...results.map((r) => r.hits.length));
+  let together = 0;
+  for (let k = 0; k < n; k++) if (results.some((r) => r.hits[k])) together++;
+  return {
+    best: bestIndex >= 0 ? perMap[bestIndex].mapId : null,
+    covered: bestIndex >= 0 ? perMap[bestIndex].covered : 0,
+    together: n ? together / n : 0,
+    maps: order.map((i) => perMap[i]),
+    checked: n,
+    gaps: runs ? gapsOf(runs, bestIndex >= 0 ? results[bestIndex].hits : new Array(n).fill(false)) : [],
+    error: results.some((r) => r.error) || undefined,
+  };
+}
+
+/** the summary if every map's check is done; otherwise starts the checks and returns null (notify follows) */
+function peek(route, maps) {
+  const keys = maps.map((m) => `${stamp(route)}|${stamp(m)}`);
+  keys.forEach((key, i) => start(key, route, maps[i]));
+  if (!keys.every((k) => cache.has(k))) return null;
+  return summarise(route, maps, keys.map((k) => cache.get(k)), null);
+}
+
+/** the summary with the best map's gaps, waiting for the checks (map view) */
 async function get(route, maps) {
-  const key = keyFor(route, maps);
-  if (cache.has(key)) return cache.get(key);
-  peek(route, maps);
-  return running.get(key);
+  const keys = maps.map((m) => `${stamp(route)}|${stamp(m)}`);
+  keys.forEach((key, i) => start(key, route, maps[i]));
+  const results = await Promise.all(keys.map((k) => cache.get(k) ?? running.get(k)));
+  let runs = [];
+  try {
+    runs = routeRuns(route);
+  } catch {
+    runs = [];
+  }
+  return summarise(route, maps, results, runs);
 }
 
-module.exports = { usable, peek, get, compute, tileXY, CHECK_ZOOM, MIN_DETAIL_ZOOM, setOnChange: (fn) => (notify = fn) };
+/** forget every result (after a restore, when files may have been replaced in place) */
+function clear() {
+  cache.clear();
+}
+
+module.exports = { usable, peek, get, clear, tileXY, samples, CHECK_ZOOM, MIN_DETAIL_ZOOM, setOnChange: (fn) => (notify = fn) };

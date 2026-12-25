@@ -83,9 +83,20 @@ function routeCoverage(items) {
       if (usableMaps.length === 0) return { ...base, ...offer, state: region ? "map-needed" : "route-only" };
       const result = coverage.peek(route, usableMaps);
       if (!result) return { ...base, state: "checking" };
+      // the map view shows one map at a time: only a single map that has the whole route makes it ready
       const covered = result.error ? 0 : result.covered;
       const state = covered >= 1 ? "ready" : covered > 0 ? "partial" : region ? "map-needed" : "route-only";
-      return { ...base, ...offer, state, covered, mapIds: result.mapIds };
+      const best = result.maps.find((m) => m.mapId === result.best);
+      return {
+        ...base,
+        ...offer,
+        state,
+        covered,
+        together: result.error ? 0 : result.together,
+        mapId: result.best,
+        mapIds: result.maps.filter((m) => m.covered > 0).map((m) => m.mapId),
+        damaged: Boolean((best ?? result.maps[0])?.damaged),
+      };
     });
 }
 
@@ -108,10 +119,13 @@ function withDetails(pack) {
     const problem = resourceProblem(item);
     if (problem) issues.push(`${item.title}: ${problem}`);
   }
+  const titleOf = (mapId) => items.find((i) => i.id === mapId)?.title ?? "a map";
   for (const r of routes) {
-    if (r.state === "partial") issues.push(`${r.title}: only ${percent(r.covered)} of the route is on an offline map`);
-    else if (r.state === "map-needed") issues.push(`${r.title}: add the ${r.regionName} map to use it offline`);
-    else if (r.state === "route-only") issues.push(`${r.title}: no offline map in this pack covers it`);
+    if (r.state === "partial" && r.mapIds.length > 1) {
+      issues.push(`${r.title}: no single map has the whole route. the best, ${titleOf(r.mapId)}, has ${percent(r.covered)}`);
+    } else if (r.state === "partial") issues.push(`${r.title}: only ${percent(r.covered)} of the route is on an offline map${r.damaged ? "; some of the map's tiles there are damaged" : ""}`);
+    else if (r.state === "map-needed") issues.push(r.damaged ? `${r.title}: the map's tiles along it are damaged` : `${r.title}: add the ${r.regionName} map to use it offline`);
+    else if (r.state === "route-only") issues.push(`${r.title}: ${r.damaged ? "the map's tiles along it are damaged" : "no offline map in this pack covers it"}`);
   }
   // maps that can't carry a route (too coarse) are said once, only when the pack has routes
   if (routes.length) {

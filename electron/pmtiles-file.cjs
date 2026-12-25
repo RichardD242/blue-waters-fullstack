@@ -151,13 +151,14 @@ async function info(file) {
   return result;
 }
 
-/** is there a tile at z/x/y? (an empty tile that exists counts as present) */
-async function hasTile(file, z, x, y) {
+/** the tile at z/x/y: { bytes } (decompressed), { missing: true } or { damaged: true } */
+async function getTile(file, z, x, y) {
   try {
     const tile = await archive(file).pm.getZxy(z, x, y);
-    return Boolean(tile);
+    if (!tile?.data) return { missing: true };
+    return { bytes: Buffer.from(tile.data) };
   } catch {
-    return false;
+    return { damaged: true }; // unreadable directory or tile data that doesn't decompress
   }
 }
 
@@ -176,4 +177,4 @@ async function closeAll() {
   await Promise.all([...archives.keys()].map(close));
 }
 
-module.exports = { info, hasTile, readRange, close, closeAll, isPmtiles };
+module.exports = { info, getTile, readRange, close, closeAll, isPmtiles };

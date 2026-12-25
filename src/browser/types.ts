@@ -128,8 +128,15 @@ export interface TripPack {
     id: string;
     title: string;
     state: "ready" | "partial" | "route-only" | "map-needed" | "invalid" | "checking";
+    /** share on the best single map */
     covered: number;
+    /** share on all the pack's maps together */
+    together?: number;
+    /** the best map */
+    mapId?: string | null;
+    /** maps with any of the route */
     mapIds: string[];
+    damaged?: boolean;
     regionId?: string;
     regionName?: string;
     reason?: string;

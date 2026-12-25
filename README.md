@@ -84,7 +84,7 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 
 - a pack collects the resources for one journey: maps and routes, documents, web pages, notes, images, plus a checklist and your notes
 - packs point to library items instead of copying them. removing something from a pack keeps the file; deleting a file from the library takes it out of every pack
-- "ready offline" only when every file is really on this computer and usable, and every route is covered by the pack's maps. coverage is checked from the map tiles that really exist along the route (at the map's own detail, up to zoom 14), never from a map's declared area. each route is ready, partial, route only, map needed or invalid, and the pack says why in plain words
+- "ready offline" only when every file is really on this computer and usable, and every route is covered by one of the pack's maps (the map view shows one map at a time). coverage is checked from the map tiles really in the file along the route (at the map's own detail, up to zoom 14), never from a map's declared area; damaged, cut-off or empty tiles don't count. each route is ready, partial, route only, map needed or invalid, and the pack says why in plain words
 - share a pack as one `.fjordpack` file (a versioned manifest with the resources inside, compressed). opening one checks the format, size limits and file types and never uses file names or paths from inside the file
 - an optional sample pack shows how it looks; its route is made up and labelled as a sample
 

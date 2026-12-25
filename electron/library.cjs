@@ -345,13 +345,19 @@ const tileDbs = new Map();
 function mbtilesDb(id) {
   const item = load().find((i) => i.id === id && i.kind === "map" && i.fileType === "mbtiles");
   if (!item) return null;
-  let db = tileDbs.get(id);
-  if (!db) {
-    const { DatabaseSync } = require("node:sqlite");
-    db = new DatabaseSync(filePath(item), { readOnly: true });
-    tileDbs.set(id, db);
+  // a replaced file (restore, re-import) gets a fresh connection
+  const st = fs.statSync(filePath(item));
+  let entry = tileDbs.get(id);
+  if (entry && (entry.mtimeMs !== st.mtimeMs || entry.size !== st.size)) {
+    entry.db.close();
+    entry = null;
   }
-  return db;
+  if (!entry) {
+    const { DatabaseSync } = require("node:sqlite");
+    entry = { db: new DatabaseSync(filePath(item), { readOnly: true }), mtimeMs: st.mtimeMs, size: st.size };
+    tileDbs.set(id, entry);
+  }
+  return entry.db;
 }
 
 function readTile(id, z, x, y) {
@@ -361,20 +367,18 @@ function readTile(id, z, x, y) {
   return row ? Buffer.from(row.tile_data) : null;
 }
 
-/** a picture tile that is really there (an empty blob is not a tile) */
-function hasMbtilesTile(id, z, x, y) {
+/** the tile at z/x/y for the coverage check: { bytes }, { missing: true } or { damaged: true } (unreadable database) */
+function mbtilesTile(id, z, x, y) {
   try {
-    const db = mbtilesDb(id);
-    if (!db) return false;
-    const row = db.prepare("SELECT length(tile_data) AS n FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?").get(z, x, (1 << z) - 1 - y);
-    return Boolean(row && row.n > 0);
+    const bytes = readTile(id, z, x, y);
+    return bytes && bytes.length > 0 ? { bytes } : { missing: true };
   } catch {
-    return false;
+    return { damaged: true };
   }
 }
 
 function closeTiles(id) {
-  tileDbs.get(id)?.close();
+  tileDbs.get(id)?.db.close();
   tileDbs.delete(id);
 }
 
@@ -714,7 +718,7 @@ module.exports = {
     await pmtilesFile.closeAll();
   },
   setMeta,
-  hasMbtilesTile,
+  mbtilesTile,
   isLibraryFile,
   itemForUrl,
   filePath: (id) => {
