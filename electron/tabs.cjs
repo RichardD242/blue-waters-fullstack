@@ -40,6 +40,41 @@ function securityOf(url, error, mixed) {
   return "internal";
 }
 
+// back/forward history kept across restarts: addresses and titles only, at most this many per tab
+const MAX_SAVED_HISTORY = 30;
+const restorable = (url) => isWebUrl(url) || isFjordUrl(url);
+
+/** the part of a tab's history that goes into tabs.json (never private tabs: they aren't saved) */
+function historyToSave(tab) {
+  let entries;
+  let index;
+  try {
+    const nav = tab.view?.webContents.navigationHistory;
+    if (nav && tab.viewKind === "web") {
+      entries = nav.getAllEntries();
+      index = nav.getActiveIndex();
+    } else if (tab.history) {
+      ({ entries, index } = tab.history);
+    }
+  } catch {
+    return {};
+  }
+  if (!Array.isArray(entries) || entries.length < 2) return {};
+  const start = Math.max(0, Math.min(index, entries.length - 1) - MAX_SAVED_HISTORY + 1);
+  const slice = entries.slice(start, start + MAX_SAVED_HISTORY);
+  if (!slice.every((e) => restorable(e.url))) return {};
+  return { history: slice.map((e) => ({ url: String(e.url).slice(0, 2000), title: String(e.title ?? "").slice(0, 300) })), historyIndex: index - start };
+}
+
+/** a saved history, only if it is well formed and ends where the tab is */
+function savedHistory(t) {
+  const list = Array.isArray(t.history) ? t.history.filter((e) => e && restorable(e.url)) : [];
+  const index = Number(t.historyIndex);
+  if (list.length < 2 || list.length !== t.history.length || !Number.isInteger(index) || index < 0 || index >= list.length) return null;
+  if (list[index].url !== t.url) return null;
+  return { entries: list.map((e) => ({ url: e.url, title: String(e.title ?? "") })), index };
+}
+
 const hostOf = (url) => {
   try {
     return isWebUrl(url) ? new URL(url).host : "";
@@ -123,7 +158,10 @@ class TabManager {
       return;
     }
     // restored tabs load lazily: no page until a tab is shown for the first time
-    for (const t of list) this.create({ url: t.url, title: t.title, activate: false, lazy: true, pinned: Boolean(t.pinned) });
+    for (const t of list) {
+      const tab = this.create({ url: t.url, title: t.title, activate: false, lazy: true, pinned: Boolean(t.pinned) });
+      tab.history = savedHistory(t);
+    }
     const active = this.tabs[Math.min(Math.max(Number(saved.active) || 0, 0), this.tabs.length - 1)];
     this.activate(active.id);
   }
@@ -212,7 +250,11 @@ class TabManager {
     tab.typed = false;
     if (tab.muted) view.webContents.setAudioMuted(true);
     this.wire(tab);
-    view.webContents.loadURL(tab.url).catch(() => {});
+    // a tab that slept or comes back after a restart gets its back/forward history again
+    const history = tab.history && !offline ? tab.history : null;
+    tab.history = null;
+    if (history) view.webContents.navigationHistory.restore(history).catch(() => {});
+    else view.webContents.loadURL(tab.url).catch(() => {});
     return view;
   }
 
@@ -736,6 +778,12 @@ class TabManager {
       if (tab.loading || tab.typed || tab.audible || wc.isCurrentlyAudible()) continue;
       if (this.options.hasDownloads?.(wc)) continue;
       if (now - (tab.lastActive || 0) < afterMs) continue;
+      // keep the back/forward history (and scroll positions) for when the tab wakes up
+      try {
+        tab.history = { entries: wc.navigationHistory.getAllEntries(), index: wc.navigationHistory.getActiveIndex() };
+      } catch {
+        tab.history = null;
+      }
       this.destroyView(tab);
       tab.discarded = true;
       tab.loading = false;
@@ -836,7 +884,10 @@ class TabManager {
     if (!this.dataKey || this.military || this.frozen) return;
     const kept = this.tabs.filter((t) => !t.private && t.url);
     const active = Math.max(0, kept.findIndex((t) => t.id === this.activeId));
-    store.writeData(this.dataKey, "tabs", { tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}) })), active });
+    store.writeData(this.dataKey, "tabs", {
+      tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}), ...historyToSave(t) })),
+      active,
+    });
   }
 
   // ---------- suggestion overlay (drawn above the page, which covers the window's html) ----------
