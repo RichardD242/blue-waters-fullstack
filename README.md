@@ -84,15 +84,18 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 
 - a pack collects the resources for one journey: maps and routes, documents, web pages, notes, images, plus a checklist and your notes
 - packs point to library items instead of copying them. removing something from a pack keeps the file; deleting a file from the library takes it out of every pack
-- "ready offline" only when every file is really on this computer and every route in the pack has an offline map in the pack that covers all of it. otherwise the pack says why: a missing file, a route without a map, a map that covers only part of a route, a map that can't be shown
+- "ready offline" only when every file is really on this computer and usable, and every route is covered by the pack's maps. coverage is checked from the map tiles that really exist along the route (at the map's own detail, up to zoom 14), never from a map's declared area. each route is ready, partial, route only, map needed or invalid, and the pack says why in plain words
 - share a pack as one `.fjordpack` file (a versioned manifest with the resources inside, compressed). opening one checks the format, size limits and file types and never uses file names or paths from inside the file
 - an optional sample pack shows how it looks; its route is made up and labelled as a sample
 
-**routes and maps**
+**fjord maps** (`fjord://maps`, from offroad home, the menu, the library or a trip pack)
 
-- gpx routes (tracks, track segments and routes) show their distance, elevation gain, waypoints and line. gaps between track segments don't count as distance. if an mbtiles map in your library covers the area, the route is drawn on it, preferring a map that covers all of it; if not, you see the route alone and a note saying so
-- mbtiles maps (raster, png, jpg or webp tiles) open with pan and zoom and show their area, zoom levels, tile count and attribution. when a file lacks that information it's worked out from the tiles. vector (pbf) mbtiles are recognised but can't be shown yet. tiles come only from your own file; fjord ranger never downloads map tiles (openstreetmap's tile servers don't allow bulk downloading). use maps you made yourself or whose license allows offline use
-- routes and maps are for planning and reference, not for emergency navigation
+- a large interactive map drawn by MapLibre GL JS from a local map file: protomaps `.pmtiles` vector maps (in a palette like a printed outdoor map: warm paper land, soft woods, calm water, brown dashed footpaths) and raster `.mbtiles` / `.pmtiles` with png, jpg or webp tiles. anything else is named as unsupported
+- an offline map of innsbruck and its surroundings ships with the app (OpenStreetMap data of 24 December 2026, 8 MB): add it with one click, verified by size and sha-256, never copied twice. future regions can be downloaded once over https from the catalog, with progress, cancel and retry; nothing is offered that doesn't exist
+- gpx routes (tracks, segments and routes) show on the map with distance, climb and waypoints; fit, zoom and a metric scale. the parts of a route no map covers are drawn dashed
+- the map reads its file only through a bounded byte-range bridge (a library map id, nothing else); fonts, symbols and the map worker ship inside the app. no server, no network: it works after a restart with wi-fi off
+- credits (© OpenStreetMap contributors, ODbL) stay visible on the map; data sources and how the region is built are in `maps/README.md`
+- routes and maps are for planning and reference: no live position, no turn-by-turn navigation. a map page saved from a website is only a picture of that page; an interactive map needs its own map file
 
 ## everyday browsing
 
@@ -175,6 +178,9 @@ electron/
 ├── permissions.cjs           camera, microphone, location, notification requests per environment
 ├── chrome-import.cjs         read-only chrome bookmarks and history import
 ├── pdf-text.cjs              pdf text for the search index (pdf.js in a worker thread)
+├── maps.cjs                  map regions (catalog, install, download) and the map view's read bridge
+├── coverage.cjs              does a map really cover a route (from its tiles)
+├── pmtiles-file.cjs          reading .pmtiles files in byte ranges
 ├── backup.cjs                .fjordbackup files (tar) and restore
 ├── bookmarks-io.cjs          bookmarks.html import and export
 ├── settings.cjs              search engine setting
