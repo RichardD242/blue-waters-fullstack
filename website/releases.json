@@ -2,9 +2,26 @@
   "repository": "https://github.com/RichardD242/blue-waters-fullstack",
   "releases": [
     {
-      "name": "Fjord Ranger 1.0.0 beta",
-      "version": "1.0.0-beta",
+      "name": "Fjord Ranger 1.0.1 Beta",
+      "version": "1.0.1-beta.1",
       "label": "current beta",
+      "date": "2026-12-26",
+      "notes": "https://github.com/RichardD242/blue-waters-fullstack/releases/tag/fjord-1.0.1-beta.1",
+      "files": [
+        {
+          "os": "Windows",
+          "arch": "x64",
+          "type": "zip",
+          "size": 176663679,
+          "sha256": "dcee955a493d2f29102140aa268a46efcad39dd46d4b847c1abbdc31dfcc78bb",
+          "url": "https://github.com/RichardD242/blue-waters-fullstack/releases/download/fjord-1.0.1-beta.1/Fjord-Ranger-1.0.1-beta.1-win-x64.zip"
+        }
+      ]
+    },
+    {
+      "name": "Fjord Ranger 1.0.0 Beta",
+      "version": "1.0.0-beta",
+      "label": "earlier beta",
       "date": "2026-12-24",
       "notes": "https://github.com/RichardD242/blue-waters-fullstack/releases/tag/fjord-1.0.0-beta",
       "files": [
