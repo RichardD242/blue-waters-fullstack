@@ -6,6 +6,11 @@
 
 const { app, BrowserWindow, dialog, ipcMain, net, session } = require("electron");
 const path = require("node:path");
+
+// a separate profile folder, for testing a build without touching the real one (never set normally)
+if (process.env.FJORD_RANGER_USER_DATA && path.isAbsolute(process.env.FJORD_RANGER_USER_DATA)) {
+  app.setPath("userData", process.env.FJORD_RANGER_USER_DATA);
+}
 const fs = require("node:fs");
 const hybrid = require("./search/hybrid.cjs");
 const searchSettings = require("./settings.cjs");
