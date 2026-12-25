@@ -1,0 +1,4 @@
+# map data and glyphs are binary: never touch their bytes
+*.pmtiles binary
+*.mbtiles binary
+*.pbf binary

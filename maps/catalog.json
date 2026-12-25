@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "regions": [
+    {
+      "id": "innsbruck",
+      "name": "Innsbruck and surroundings",
+      "file": "innsbruck.pmtiles",
+      "source": "bundled",
+      "size": 8035466,
+      "sha256": "71b06cc18c1b3e5dd28024011a313bef9ab156ea855d765dd4193f146723df57",
+      "bounds": [
+        11.3,
+        47.2,
+        11.5,
+        47.33
+      ],
+      "minzoom": 0,
+      "maxzoom": 15,
+      "dataDate": "2026-12-24",
+      "basemap": {
+        "build": "20261224",
+        "version": "4.15.2"
+      },
+      "attribution": "© OpenStreetMap contributors",
+      "license": "OpenStreetMap data: ODbL 1.0. Natural Earth: public domain. Basemap schema and build: Protomaps."
+    }
+  ]
+}
