@@ -8,8 +8,8 @@ app: nothing here is part of the browser or its installer.
 website/
 ├── index.html
 ├── style.css
-├── config.js        the download link
-├── main.js          turns the button on once config.js points to a real installer
+├── releases.json    the published versions the download chooser lists
+├── main.js          the download chooser
 └── assets/          the photograph (webp + jpg), pt serif regular (fonts/, SIL Open Font License)
                      and the logo, used only as the tab icon
 ```
@@ -24,16 +24,14 @@ npx serve .
 
 ## the download button
 
-It points to the Windows zip of the current release, set in `config.js`:
+"Download" opens a small chooser with the versions in `releases.json`: name, a short label, operating
+system, architecture, file type, size, release notes and SHA-256. Only links to assets on this
+repository's GitHub releases are accepted. Without JavaScript the button is a plain link to the releases page.
 
-```
-https://github.com/RichardD242/blue-waters-fullstack/releases/download/fjord-1.0.0-beta/Fjord-1.0.0-beta-win.zip
-```
-
-A new release comes from pushing a tag such as `fjord-1.0.1-beta`: `.github/workflows/release.yml` builds
-the app on GitHub and publishes "Fjord 1.0.1 beta" with `Fjord-1.0.1-beta-win.zip`. Then update the link.
-
-Any other address is ignored, so the button never points to something that isn't the real file.
+List a version only once its release is really published. After publishing (for example
+`fjord-1.0.1-beta.1` from `.github/workflows/release.yml`), add it at the top with the asset's exact
+size and SHA-256 from the release (`SHA256SUMS.txt`), give it the label "latest beta", and change the
+previous one to "previous beta". Check every link opens before pushing.
 
 ## publishing on GitHub Pages
 

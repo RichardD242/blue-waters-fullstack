@@ -130,7 +130,8 @@ body {
     border-color 0.25s var(--ease);
 }
 
-.download[href]:hover {
+.download[href]:hover,
+.download[aria-expanded="true"] {
   background: var(--ink);
   border-color: var(--ink);
   color: var(--night);
@@ -142,7 +143,7 @@ body {
   outline-offset: 4px;
 }
 
-/* no installer released yet: visible, but plainly not something to click */
+/* (kept for a page without any published release: visible, but plainly not something to click) */
 .download[aria-disabled="true"] {
   cursor: default;
   border-color: rgba(244, 246, 248, 0.28);
@@ -189,5 +190,122 @@ body {
   .download {
     animation: none;
     transition: none;
+  }
+}
+
+/* ---------- the version chooser ---------- */
+
+.get {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.versions {
+  position: absolute;
+  top: calc(100% + 0.75rem);
+  left: 50%;
+  z-index: 5;
+  width: min(23rem, calc(100vw - 2 * var(--gutter)));
+  transform: translateX(-50%);
+  padding: 0.5rem;
+  border: 1px solid rgba(244, 246, 248, 0.16);
+  border-radius: 1rem;
+  background: #161b22;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+  animation: appear 0.18s var(--ease) both;
+}
+
+.versions-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.version {
+  padding: 0.85rem 0.9rem;
+  border-radius: 0.7rem;
+}
+
+.version + .version {
+  border-top: 1px solid rgba(244, 246, 248, 0.08);
+}
+
+.version-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.version-name {
+  font-family: "PT Serif", Georgia, serif;
+  font-size: 1.1rem;
+  color: var(--ink);
+}
+
+.version-label {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: rgba(244, 246, 248, 0.55);
+}
+
+.version-meta {
+  margin: 0.3rem 0 0.7rem;
+  font-size: 0.85rem;
+  color: rgba(244, 246, 248, 0.68);
+}
+
+.version-actions {
+  display: flex;
+  align-items: center;
+  gap: 1.1rem;
+}
+
+.version-get {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.2rem;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--night);
+  font-size: 0.85rem;
+  text-decoration: none;
+  transition: background-color 0.2s var(--ease);
+}
+
+.version-get:hover {
+  background: #ffffff;
+}
+
+.version-notes {
+  font-size: 0.8rem;
+  color: rgba(244, 246, 248, 0.62);
+  text-decoration: none;
+  transition: color 0.2s var(--ease);
+}
+
+.version-notes:hover {
+  color: var(--ink);
+}
+
+.version-get:focus-visible,
+.version-notes:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+
+.version-sum {
+  margin: 0.65rem 0 0;
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.7rem;
+  color: rgba(244, 246, 248, 0.42);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .versions {
+    animation: none;
   }
 }

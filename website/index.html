@@ -20,13 +20,15 @@
     <main class="stage">
       <h1 class="brand">Fjo<span style="letter-spacing: -0.085em">r</span><span style="letter-spacing: -0.088em">d</span><span style="letter-spacing: -0.088em"> </span><span style="letter-spacing: -0.076em">R</span><span style="letter-spacing: -0.047em">a</span><span style="letter-spacing: -0.071em">n</span><span style="letter-spacing: -0.09em">g</span><span style="letter-spacing: -0.106em">e</span>r</h1>
 
-      <!-- the link comes from config.js; without a real installer the button stays unavailable -->
-      <a class="download" id="download" role="link" aria-disabled="true" title="not available yet">download beta</a>
+      <!-- opens the version chooser (main.js, releases.json); without javascript it is a plain link to the releases -->
+      <div class="get">
+        <a class="download" id="download" href="https://github.com/RichardD242/blue-waters-fullstack/releases">Download</a>
+        <div class="versions" id="versions" role="dialog" aria-label="choose a version" hidden></div>
+      </div>
     </main>
 
     <a class="github" href="https://github.com/RichardD242/blue-waters-fullstack" rel="noopener">github</a>
 
-    <script src="config.js"></script>
     <script src="main.js"></script>
   </body>
 </html>
