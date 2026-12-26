@@ -720,7 +720,9 @@ class TabManager {
         const levels = this.zoomLevels();
         if (next === 1) delete levels[host];
         else levels[host] = next;
-        store.writeData(this.dataKey, "zoom", levels);
+        try {
+          store.writeData(this.dataKey, "zoom", levels);
+        } catch {}
       }
     }
     this.push();
@@ -884,10 +886,15 @@ class TabManager {
     if (!this.dataKey || this.military || this.frozen) return;
     const kept = this.tabs.filter((t) => !t.private && t.url);
     const active = Math.max(0, kept.findIndex((t) => t.id === this.activeId));
-    store.writeData(this.dataKey, "tabs", {
-      tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}), ...historyToSave(t) })),
-      active,
-    });
+    try {
+      store.writeData(this.dataKey, "tabs", {
+        tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}), ...historyToSave(t) })),
+        active,
+      });
+    } catch (error) {
+      // the next change saves again; a failed save never interrupts browsing
+      console.error("fjord tabs:", error.message);
+    }
   }
 
   // ---------- suggestion overlay (drawn above the page, which covers the window's html) ----------

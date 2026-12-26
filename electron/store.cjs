@@ -10,6 +10,7 @@ const { app, nativeTheme } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const crypto = require("node:crypto");
+const { writeFileAtomic } = require("./atomic-file.cjs");
 
 const LOCK_AFTER_MS = 30 * 60 * 1000;
 const ENVIRONMENTS = ["blue-waters", "white-highlands"];
@@ -21,20 +22,29 @@ const userData = () => app.getPath("userData");
 const appFile = () => path.join(userData(), "app.json");
 const dataFile = (key, name) => path.join(userData(), key, `${name}.json`);
 
+// what was last read or written, per file: suggestions and page visits don't parse the same
+// files again and again. every write goes through writeJson, so the disk is always up to date
+// (a backup reads the files themselves); dropCache() after anything replaces the files underneath
+const cache = new Map();
+
 function readJson(file, fallback) {
+  if (cache.has(file)) return cache.get(file);
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8"));
+    const value = JSON.parse(fs.readFileSync(file, "utf8"));
+    cache.set(file, value);
+    return value;
   } catch {
     return fallback;
   }
 }
 
 function writeJson(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2));
-  fs.renameSync(tmp, file);
+  cache.delete(file);
+  writeFileAtomic(file, JSON.stringify(value, null, 2), { durable: file === appFile() });
+  cache.set(file, value);
 }
+
+const dropCache = () => cache.clear();
 
 // ---------- app state ----------
 
@@ -335,6 +345,7 @@ function migrate(data) {
 // ---------- clear all data ----------
 
 function clearAll() {
+  dropCache();
   for (const key of DISK_KEYS) fs.rmSync(path.join(userData(), key), { recursive: true, force: true });
   fs.rmSync(appFile(), { force: true });
   memory.clear();
@@ -371,4 +382,5 @@ module.exports = {
   importBookmarks,
   migrate,
   clearAll,
+  dropCache,
 };

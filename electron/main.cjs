@@ -299,11 +299,15 @@ function createWindow() {
       const item = library.itemForUrl(url);
       return item ? { title: item.title, sourceUrl: item.sourceUrl, savedAt: item.savedAt, kind: item.kind } : null;
     },
+    // a history file that can't be written right now never interrupts browsing
     onVisit: (tab, url) => {
       const key = tabs?.dataKey;
-      const visit = store.addVisit(key, { url, title: tab.title });
-      hybrid.indexVisit(key, visit);
-      broadcastData("history");
+      try {
+        hybrid.indexVisit(key, store.addVisit(key, { url, title: tab.title }));
+        broadcastData("history");
+      } catch (error) {
+        console.error("fjord history:", error.message);
+      }
     },
     onLastPrivateClosed: () => endPrivateSession(),
     privatePartition,
@@ -330,7 +334,11 @@ function createWindow() {
     },
     onTitle: (_tab, url, title) => {
       const key = tabs?.dataKey;
-      hybrid.indexVisit(key, store.updateVisitTitle(key, url, title));
+      try {
+        hybrid.indexVisit(key, store.updateVisitTitle(key, url, title));
+      } catch (error) {
+        console.error("fjord history:", error.message);
+      }
     },
     // clicking into a page closes the address bar's dropdown
     onPageFocus: () => win?.webContents.send("suggestions:dismiss"),
@@ -953,6 +961,7 @@ handle("backup:restore", ["fjord"], async (_event, _kind, token) => {
   coverage.clear(); // files may be replaced in place
   localIndex.close();
   const result = await backup.restore(file);
+  store.dropCache(); // the files underneath were replaced (or put back)
   if (!result.ok) {
     if (tabs) tabs.frozen = false;
     return result;

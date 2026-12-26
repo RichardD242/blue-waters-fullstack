@@ -12,6 +12,7 @@ const { randomUUID } = require("node:crypto");
 const { pathToFileURL, fileURLToPath } = require("node:url");
 const pdfText = require("./pdf-text.cjs");
 const pmtilesFile = require("./pmtiles-file.cjs");
+const { writeFileAtomic } = require("./atomic-file.cjs");
 
 const VERSION = 1;
 const MAX_IMPORT_BYTES = 500 * 1024 * 1024;
@@ -109,9 +110,7 @@ const oldTextPath = (item) => path.join(dir(), `${item.id}.txt`);
 
 /** write a file so a failure never leaves a half-written file in place of a working one */
 function writeAtomic(file, data) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.part`, data);
-  fs.renameSync(`${file}.part`, file);
+  writeFileAtomic(file, data, { suffix: ".part", durable: file === indexFile() });
 }
 
 function writeText(item, text) {

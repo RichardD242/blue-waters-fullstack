@@ -7,17 +7,14 @@ const { app } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { PROVIDERS, DEFAULT_ENGINE, isValidTemplate } = require("./search/providers.cjs");
+const { writeFileAtomic } = require("./atomic-file.cjs");
 
 const ENGINES = [...Object.keys(PROVIDERS), "custom"];
 
 const settingsFile = () => path.join(app.getPath("userData"), "search-settings.json");
 const oldKeyFile = () => path.join(app.getPath("userData"), "brave-key.bin");
 
-function writeAtomic(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(value, null, 2));
-  fs.renameSync(`${file}.tmp`, file);
-}
+const writeAtomic = (file, value) => writeFileAtomic(file, JSON.stringify(value, null, 2), { durable: true });
 
 function read() {
   let stored = {};
