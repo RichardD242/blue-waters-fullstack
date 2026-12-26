@@ -388,13 +388,18 @@ handle("app:unlock", ["ui"], (_event, _kind, pin) => {
   return ok;
 });
 
+// while the app is locked, nothing may change or remove the passcode, or wipe or replace the data
+const locked = () => store.isLocked();
+
 handle("app:set-passcode", ["ui", "fjord"], (_event, _kind, pin) => {
+  if (locked()) return false;
   const ok = store.setPasscode(pin);
   broadcastApp();
   return ok;
 });
 
 handle("app:remove-passcode", ["ui", "fjord"], () => {
+  if (locked()) return false;
   store.removePasscode();
   syncTabs();
   broadcastApp();
@@ -409,6 +414,7 @@ handle("app:migrate", ["ui"], (_event, _kind, data) => {
 });
 
 handle("app:clear-all", ["ui", "fjord"], async () => {
+  if (locked()) return false;
   tabs?.unload();
   for (const name of Object.values(PARTITIONS)) await clearSession(name).catch(() => {});
   await endPrivateSession();
@@ -965,6 +971,7 @@ handle("backup:choose", ["fjord"], async () => {
 });
 
 handle("backup:restore", ["fjord"], async (_event, _kind, token) => {
+  if (locked()) return { ok: false, error: "unlock fjord ranger first" };
   if (!pendingRestore || pendingRestore.token !== token) return { ok: false, error: "choose the backup again" };
   const { file } = pendingRestore;
   pendingRestore = null;
