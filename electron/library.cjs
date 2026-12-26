@@ -589,7 +589,9 @@ async function describe(item) {
     writeText(item, [info.name, info.description, ...info.waypoints].join(" "));
   } else if (item.kind === "map" && item.fileType === "pmtiles") {
     const info = await pmtilesFile.info(file);
-    item.meta = { ...(item.meta?.regionId ? { regionId: item.meta.regionId } : {}), ...info };
+    // where the map came from (a bundled region, Fjord Atlas) isn't in the file: keep it
+    const kept = Object.fromEntries(["regionId", "atlas", "sha256", "license"].filter((k) => item.meta?.[k] !== undefined).map((k) => [k, item.meta[k]]));
+    item.meta = { ...kept, ...info };
     writeText(item, [item.title, info.description, info.attribution].join(" "));
   } else if (item.kind === "map") {
     try {

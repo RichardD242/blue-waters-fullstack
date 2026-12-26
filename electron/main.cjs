@@ -24,6 +24,7 @@ const chromeImport = require("./chrome-import.cjs");
 const backup = require("./backup.cjs");
 const maps = require("./maps.cjs");
 const coverage = require("./coverage.cjs");
+const atlas = require("./atlas.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -223,6 +224,8 @@ function syncTabs() {
     // leaving an environment closes its private tabs too
     endPrivateSession();
   }
+  // fjord atlas works only in offroad mode: leaving it stops a map that's being made
+  if (state.mode !== "offroad" && atlas.busy()) atlas.cancel("stopped because offroad mode was turned off");
   const locked = store.isLocked(state);
   tabs.setVisible(uiScreen === "browser" && !locked && Boolean(wanted));
   if (locked !== lastLocked) {
@@ -635,6 +638,57 @@ handle("maps:coverage", ["fjord"], async (_event, _kind, routeId, mapIds) => {
   return coverage.get(route, chosen);
 });
 
+// ---------- fjord atlas: making offline maps (offroad mode only) ----------
+
+const ATLAS_URL = /^fjord:\/\/atlas(?=$|[/?#])/i;
+
+/** may this page use atlas? only fjord://atlas itself, in a normal tab, in offroad mode, unlocked */
+function atlasGate(event) {
+  const tab = tabs?.tabFor(event.sender);
+  if (!tab || !ATLAS_URL.test(event.senderFrame?.url ?? "")) return "page";
+  if (tab.private) return "private";
+  const state = store.getApp();
+  if (state.mode !== "offroad") return "mode";
+  if (store.isLocked(state)) return "locked";
+  return null;
+}
+
+const atlasHandle = (channel, fn) =>
+  handle(channel, ["fjord"], (event, _kind, ...args) => {
+    if (atlasGate(event)) throw new Error("refused");
+    return fn(event, ...args);
+  });
+
+atlas.onChange((job) => {
+  for (const wc of fjordContents()) if (ATLAS_URL.test(wc.getURL())) wc.send("atlas:changed", job);
+});
+// the page asks first: may it use atlas here, and if not, why ("mode", "private")
+handle("atlas:gate", ["fjord"], (event) => ({ reason: atlasGate(event) }));
+// the one way into offroad mode from atlas: the user's own click, then atlas opens in an offroad tab
+handle("atlas:enter-offroad", ["fjord"], (event) => {
+  const reason = atlasGate(event);
+  if (reason !== "mode") return false;
+  store.setAppFields({ mode: "offroad" });
+  syncTabs();
+  broadcastApp();
+  tabs?.create({ url: "fjord://atlas" });
+  return true;
+});
+// a private tab in offroad mode: offer atlas in a normal tab instead
+handle("atlas:open-normal", ["fjord"], (event) => {
+  if (atlasGate(event) !== "private" || store.getApp().mode !== "offroad") return false;
+  tabs?.create({ url: "fjord://atlas" });
+  return true;
+});
+atlasHandle("atlas:status", () => atlas.status());
+atlasHandle("atlas:connection", () => atlas.connection());
+atlasHandle("atlas:overview", async (_event, offset, length) => new Uint8Array(await atlas.readOverview(offset, length)));
+atlasHandle("atlas:estimate", (_event, request) => atlas.estimate(request ?? {}));
+// checks the request and starts the job; the page follows it through "atlas:changed"
+atlasHandle("atlas:start", (_event, request) => atlas.start(request ?? {}, { packs }));
+atlasHandle("atlas:cancel", () => atlas.cancel());
+atlasHandle("atlas:dismiss", () => atlas.dismiss());
+
 handle("library:list", ["fjord"], () => library.list());
 handle("library:get", ["fjord"], (_event, _kind, id) => library.get(String(id)));
 handle("library:open", ["ui", "fjord"], (event, kind, id) => openLibraryItem(event, kind, id));
@@ -946,6 +1000,7 @@ handle("downloads:choose-folder", ["ui", "fjord"], async () => {
 // ---------- lifecycle ----------
 
 app.whenReady().then(() => {
+  atlas.cleanup();
   setupSessions();
   createWindow();
   hybrid.rebuildAll();
@@ -958,6 +1013,7 @@ app.whenReady().then(() => {
 });
 
 app.on("before-quit", () => {
+  atlas.shutdown();
   tabs?.saveNow();
   localIndex.close();
 });

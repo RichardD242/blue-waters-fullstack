@@ -130,6 +130,7 @@ async function info(file) {
     minzoom: header.minZoom,
     maxzoom: header.maxZoom,
     tiles: Number(header.numAddressedTiles) || 0,
+    clustered: Boolean(header.clustered),
     name: String(meta.name ?? ""),
     description: String(meta.description ?? ""),
     // osm data needs this exact credit (odbl)

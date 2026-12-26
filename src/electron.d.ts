@@ -117,6 +117,82 @@ export interface SuggestionOverlayData {
 type Unsubscribe = () => void;
 
 /** what both preloads expose; each one only has the groups it needs ("window" vs "fjord" pages) */
+export type AtlasGateReason = "page" | "private" | "mode" | "locked";
+export type AtlasDetail = "standard" | "detailed";
+export type AtlasBox = [number, number, number, number];
+
+export interface AtlasRequest {
+  bbox: AtlasBox;
+  detail: AtlasDetail;
+  sourceId: string;
+  name?: string;
+  packId?: string | null;
+  estimate?: number | null;
+}
+
+export interface AtlasConnection {
+  ok: boolean;
+  state: "online" | "offline" | "unreachable" | "no-ranges" | "provider" | "refused" | "none";
+  error?: string;
+}
+
+export interface AtlasStatus {
+  extractor: boolean;
+  overview: boolean;
+  overviewInfo: { maxzoom: number; dataDate: string; attribution: string };
+  online: boolean;
+  sources: { id: string; name: string; provider: string; dataDate: string; attribution: string; license: string; maxzoom: number }[];
+  local: { id: string; title: string; bounds: AtlasBox; maxzoom: number; dataDate: string }[];
+  defaultSource: string | null;
+  details: Record<AtlasDetail, { maxzoom: number; maxAreaKm2: number }>;
+  maxBytes: number;
+  job: AtlasJob | null;
+}
+
+export type AtlasEstimate =
+  | {
+      ok: true;
+      bytes: number;
+      download: number;
+      tiles: number;
+      maxzoom: number;
+      bbox: AtlasBox;
+      km: { width: number; height: number };
+      local: boolean;
+      tooLarge: boolean;
+      limit: number;
+      error?: string;
+      existing: { id: string; title: string } | null;
+    }
+  | { ok: false; error?: string; tooLarge?: boolean; busy?: boolean; superseded?: boolean; connection?: AtlasConnection["state"] };
+
+export interface AtlasJob {
+  id: string;
+  state: "preparing" | "downloading" | "verifying" | "saving" | "saved" | "failed" | "cancelled";
+  percent: number | null;
+  name: string;
+  bbox: AtlasBox;
+  detail: AtlasDetail;
+  sourceId: string;
+  packId: string | null;
+  estimate: number | null;
+  error: string;
+  tooLarge: boolean;
+  result: {
+    itemId: string;
+    title: string;
+    size: number;
+    dataDate: string;
+    bbox: AtlasBox;
+    minzoom: number;
+    maxzoom: number;
+    attribution: string;
+    sourceName: string;
+    packAdded: { id: string; name: string } | null;
+    packError: string;
+  } | null;
+}
+
 export interface ElectronBridge {
   isElectron: true;
   context: "window" | "fjord";
@@ -156,6 +232,20 @@ export interface ElectronBridge {
     read: (itemId: string, offset: number, length: number) => Promise<Uint8Array>;
     coverage: (routeId: string, mapIds: string[]) => Promise<RouteCoverage | null>;
     onChanged: (callback: (regions: MapRegion[]) => void) => Unsubscribe;
+  };
+  /** fjord://atlas only (offroad mode, normal tabs): making offline maps of an area */
+  atlas?: {
+    gate: () => Promise<{ reason: AtlasGateReason | null }>;
+    enterOffroad: () => Promise<boolean>;
+    openNormal: () => Promise<boolean>;
+    status: () => Promise<AtlasStatus>;
+    connection: () => Promise<AtlasConnection>;
+    overview: (offset: number, length: number) => Promise<Uint8Array>;
+    estimate: (request: AtlasRequest) => Promise<AtlasEstimate>;
+    start: (request: AtlasRequest) => Promise<{ ok: true; id: string } | { ok: false; error: string; tooLarge?: boolean; existing?: { id: string; title: string } }>;
+    cancel: () => Promise<boolean>;
+    dismiss: () => Promise<void>;
+    onChanged: (callback: (job: AtlasJob | null) => void) => Unsubscribe;
   };
   /** fjord pages: favorites on the home page, per environment */
   favorites?: {

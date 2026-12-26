@@ -11,6 +11,16 @@ if (window.location.protocol === "fjord:") {
     return () => ipcRenderer.removeListener(channel, listener);
   };
 
+  // only plain values cross: an area, a detail level, a source id, a name, a pack, a size
+  const atlasRequest = (r) => ({
+    bbox: Array.isArray(r?.bbox) ? r.bbox.slice(0, 4).map(Number) : null,
+    detail: String(r?.detail ?? ""),
+    sourceId: String(r?.sourceId ?? ""),
+    name: String(r?.name ?? "").slice(0, 200),
+    packId: r?.packId ? String(r.packId) : null,
+    estimate: Number(r?.estimate) || null,
+  });
+
   contextBridge.exposeInMainWorld("electron", {
     isElectron: true,
     context: "fjord",
@@ -117,6 +127,24 @@ if (window.location.protocol === "fjord:") {
       exportFile: () => ipcRenderer.invoke("bookmarks:export"),
       onChanged: on("data:changed"),
     },
+    // fjord atlas: only on fjord://atlas (the main process also checks the page, the tab and the mode)
+    ...(window.location.hostname === "atlas"
+      ? {
+          atlas: {
+            gate: () => ipcRenderer.invoke("atlas:gate"),
+            enterOffroad: () => ipcRenderer.invoke("atlas:enter-offroad"),
+            openNormal: () => ipcRenderer.invoke("atlas:open-normal"),
+            status: () => ipcRenderer.invoke("atlas:status"),
+            connection: () => ipcRenderer.invoke("atlas:connection"),
+            overview: (offset, length) => ipcRenderer.invoke("atlas:overview", Number(offset), Number(length)),
+            estimate: (request) => ipcRenderer.invoke("atlas:estimate", atlasRequest(request)),
+            start: (request) => ipcRenderer.invoke("atlas:start", atlasRequest(request)),
+            cancel: () => ipcRenderer.invoke("atlas:cancel"),
+            dismiss: () => ipcRenderer.invoke("atlas:dismiss"),
+            onChanged: on("atlas:changed"),
+          },
+        }
+      : {}),
     suggestionsOverlay: {
       onData: on("suggestions:data"),
       ready: () => ipcRenderer.send("suggestions:ready"),

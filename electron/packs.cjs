@@ -264,6 +264,25 @@ function replaceItem(oldId, newId) {
 
 // ---------- sharing a pack as one file ----------
 
+/** where a Fjord Atlas map came from, as plain bounded values (it travels in pack files both ways) */
+function atlasProvenance(a) {
+  const text = (v, max = 200) => String(v ?? "").slice(0, max);
+  const bbox = Array.isArray(a.bbox) && a.bbox.length === 4 && a.bbox.every((v) => Number.isFinite(Number(v))) ? a.bbox.map(Number) : undefined;
+  return {
+    sourceId: text(a.sourceId, 60),
+    sourceName: text(a.sourceName),
+    provider: text(a.provider, 80),
+    ...(a.sourceUrl && /^https:\/\//.test(String(a.sourceUrl)) ? { sourceUrl: text(a.sourceUrl, 300) } : {}),
+    ...(bbox ? { bbox } : {}),
+    ...(Number.isInteger(a.maxzoom) ? { maxzoom: a.maxzoom } : {}),
+    ...(["standard", "detailed"].includes(a.detail) ? { detail: a.detail } : {}),
+    dataDate: text(a.dataDate, 10),
+    basemapVersion: text(a.basemapVersion, 20),
+    createdAt: text(a.createdAt, 30),
+    extractor: text(a.extractor, 40),
+  };
+}
+
 async function exportTo(id, target) {
   const pack = get(id);
   if (!pack) return { ok: false, error: "pack not found" };
@@ -286,6 +305,7 @@ async function exportTo(id, target) {
       savedAt: item.savedAt,
       tags: item.tags,
       ...(item.meta?.regionId ? { regionId: item.meta.regionId } : {}),
+      ...(item.meta?.atlas ? { atlas: atlasProvenance(item.meta.atlas), license: String(item.meta.license ?? "").slice(0, 400) } : {}),
       body: item.kind === "note" ? item.body ?? "" : undefined,
       data: source ? fs.readFileSync(source).toString("base64") : undefined,
     });
@@ -345,7 +365,12 @@ async function importFrom(source) {
         const item = await library.addFile(temp, { title: r.title, sourceUrl: r.sourceUrl, savedAt: r.savedAt });
         if (!item) continue;
         const region = maps.catalog().find((g) => g.sha256 === sha256);
-        library.setMeta(item.id, { sha256, ...(region ? { regionId: region.id, dataDate: region.dataDate, license: region.license } : {}) });
+        const atlas = !region && r.atlas && typeof r.atlas === "object" ? { ...atlasProvenance(r.atlas), fromPack: true } : null;
+        library.setMeta(item.id, {
+          sha256,
+          ...(region ? { regionId: region.id, dataDate: region.dataDate, license: region.license } : {}),
+          ...(atlas ? { atlas, license: String(r.license ?? "").slice(0, 400) } : {}),
+        });
         idMap.set(r.ref, item.id);
         continue;
       }
