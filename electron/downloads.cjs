@@ -21,6 +21,9 @@ function downloadFolder() {
   return app.getPath("downloads");
 }
 
+// paths given to downloads that are still running (two files with the same name at once get different names)
+const reserved = new Set();
+
 /** like chrome: straight into the downloads folder, "name (1).ext" when the name is taken */
 function freePath(filename) {
   const folder = downloadFolder();
@@ -29,7 +32,7 @@ function freePath(filename) {
   const ext = path.extname(safe);
   const stem = safe.slice(0, safe.length - ext.length);
   let candidate = path.join(folder, safe);
-  for (let n = 1; fs.existsSync(candidate) || fs.existsSync(`${candidate}.crdownload`); n++) {
+  for (let n = 1; reserved.has(candidate.toLowerCase()) || fs.existsSync(candidate) || fs.existsSync(`${candidate}.crdownload`); n++) {
     candidate = path.join(folder, `${stem} (${n})${ext}`);
   }
   return candidate;
@@ -54,7 +57,10 @@ function attach(ses, partition = "default") {
     const target = freePath(item.getFilename());
     // "ask where to save": chromium shows the save dialog when no path is set
     if (preferences().ask) item.setSaveDialogOptions({ defaultPath: target });
-    else item.setSavePath(target);
+    else {
+      item.setSavePath(target);
+      reserved.add(target.toLowerCase());
+    }
     const entry = {
       id: randomUUID(),
       filename: item.getFilename(),
@@ -68,7 +74,8 @@ function attach(ses, partition = "default") {
       partition,
     };
     list.unshift(entry);
-    list.splice(MAX_KEPT);
+    // entries that fall off the end of the list let go of their session as well
+    for (const old of list.splice(MAX_KEPT)) if (!items.has(old.id)) sessions.delete(old.id);
     items.set(entry.id, item);
     sessions.set(entry.id, ses);
     if (contents && !contents.isDestroyed()) owners.set(entry.id, contents.id);
@@ -98,7 +105,10 @@ function attach(ses, partition = "default") {
       if (state === "cancelled" && !entry.savePath) entry.savePath = "";
       items.delete(entry.id);
       owners.delete(entry.id);
-      if (entry.forget) list.splice(list.indexOf(entry), 1);
+      reserved.delete(target.toLowerCase());
+      if (entry.forget || !list.includes(entry)) sessions.delete(entry.id);
+      // (only this entry: if it already fell off the list, indexOf is -1 and nothing else may go)
+      if (entry.forget && list.includes(entry)) list.splice(list.indexOf(entry), 1);
       push();
     });
   });

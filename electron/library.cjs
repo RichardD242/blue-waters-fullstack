@@ -355,16 +355,18 @@ function mbtilesDb(id) {
   }
   if (!entry) {
     const { DatabaseSync } = require("node:sqlite");
-    entry = { db: new DatabaseSync(filePath(item), { readOnly: true }), mtimeMs: st.mtimeMs, size: st.size };
+    const db = new DatabaseSync(filePath(item), { readOnly: true });
+    // prepared once per file: a map view asks for hundreds of tiles
+    entry = { db, tile: db.prepare("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?"), mtimeMs: st.mtimeMs, size: st.size };
     tileDbs.set(id, entry);
   }
-  return entry.db;
+  return entry;
 }
 
 function readTile(id, z, x, y) {
-  const db = mbtilesDb(id);
-  if (!db) return null;
-  const row = db.prepare("SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?").get(z, x, (1 << z) - 1 - y);
+  const entry = mbtilesDb(id);
+  if (!entry) return null;
+  const row = entry.tile.get(z, x, (1 << z) - 1 - y);
   return row ? Buffer.from(row.tile_data) : null;
 }
 
@@ -441,8 +443,20 @@ async function savePdf(url, session, title) {
   try {
     const response = await (session ?? net).fetch(url);
     if (!response.ok) return { ok: false, error: `the pdf couldn't be downloaded (${response.status})` };
-    const bytes = Buffer.from(await response.arrayBuffer());
-    if (bytes.length > MAX_IMPORT_BYTES) return { ok: false, error: "this pdf is too big to keep" };
+    // never more than the limit in memory, whatever the server says or sends
+    const tooBig = { ok: false, error: "this pdf is too big to keep" };
+    if (Number(response.headers.get("content-length")) > MAX_IMPORT_BYTES) {
+      response.body?.cancel().catch(() => {});
+      return tooBig;
+    }
+    const parts = [];
+    let received = 0;
+    for await (const part of response.body ?? []) {
+      received += part.length;
+      if (received > MAX_IMPORT_BYTES) return tooBig; // leaving the loop stops the download
+      parts.push(part);
+    }
+    const bytes = Buffer.concat(parts);
     if (bytes.subarray(0, 5).toString("latin1") !== "%PDF-") return { ok: false, error: "this address didn't send a pdf" };
     await fsp.mkdir(dir(), { recursive: true });
     await fsp.writeFile(`${filePath(item)}.new`, bytes);

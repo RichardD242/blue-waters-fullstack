@@ -11,6 +11,8 @@ const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const crypto = require("node:crypto");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
 const library = require("./library.cjs");
 const pmtilesFile = require("./pmtiles-file.cjs");
 
@@ -164,23 +166,23 @@ async function download(region, dir) {
   try {
     const res = await net.fetch(region.url, { signal: controller.signal, cache: "no-store" });
     if (!res.ok || !res.body) throw new Error(`the server answered ${res.status}`);
-    const out = fs.createWriteStream(temp);
-    const reader = res.body.getReader();
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        state.received += value.length;
-        if (state.received > region.size) throw new Error("the download is larger than expected");
-        if (!out.write(value)) await new Promise((r) => out.once("drain", r));
-        if (Date.now() - lastPush > 250) {
-          lastPush = Date.now();
-          push();
+    // through a pipeline: a write error (a full disk) ends the download instead of crashing the app
+    await pipeline(
+      Readable.fromWeb(res.body),
+      async function* count(source) {
+        for await (const value of source) {
+          state.received += value.length;
+          if (state.received > region.size) throw new Error("the download is larger than expected");
+          if (Date.now() - lastPush > 250) {
+            lastPush = Date.now();
+            push();
+          }
+          yield value;
         }
-      }
-    } finally {
-      await new Promise((r) => out.end(r));
-    }
+      },
+      fs.createWriteStream(temp),
+      { signal: controller.signal },
+    );
     state.state = "installing";
     push();
     const item = await addVerified(region, temp);
@@ -192,7 +194,7 @@ async function download(region, dir) {
     downloads.set(region.id, {
       state: cancelled ? "cancelled" : "failed",
       received: state.received,
-      error: cancelled ? "" : /fetch|network|ERR_/i.test(error.message) ? "the download was interrupted. check the connection and try again" : error.message,
+      error: cancelled ? "" : error.code === "ENOSPC" ? "there isn't enough free disk space for this map" : /fetch|network|ERR_/i.test(error.message) ? "the download was interrupted. check the connection and try again" : error.message,
     });
     push();
     return { ok: false, error: cancelled ? "cancelled" : error.message };
