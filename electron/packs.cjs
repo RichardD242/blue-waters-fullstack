@@ -7,13 +7,17 @@
 const { app } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
+const fsp = require("node:fs/promises");
 const zlib = require("node:zlib");
+const { pipeline } = require("node:stream/promises");
+const { promisify } = require("node:util");
 const os = require("node:os");
 const crypto = require("node:crypto");
 const { randomUUID } = crypto;
 const library = require("./library.cjs");
 const coverage = require("./coverage.cjs");
 const maps = require("./maps.cjs");
+const { writeFileAtomic } = require("./atomic-file.cjs");
 
 const VERSION = 1;
 const PACK_FORMAT = "fjord-ranger-trip-pack";
@@ -39,9 +43,7 @@ function load() {
 }
 
 function save() {
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(`${file()}.tmp`, JSON.stringify({ version: VERSION, packs }, null, 2));
-  fs.renameSync(`${file()}.tmp`, file());
+  writeFileAtomic(file(), JSON.stringify({ version: VERSION, packs }, null, 2), { durable: true });
   onChange();
 }
 
@@ -232,6 +234,7 @@ function setChecklist(id, checklist) {
   if (!pack || !Array.isArray(checklist)) return null;
   pack.checklist = checklist
     .slice(0, 200)
+    .filter((c) => c && typeof c === "object")
     .map((c) => ({ id: typeof c.id === "string" ? c.id : randomUUID(), text: String(c.text ?? "").slice(0, 300), done: Boolean(c.done) }))
     .filter((c) => c.text.trim());
   pack.updatedAt = now();
@@ -297,6 +300,7 @@ async function exportTo(id, target) {
     const source = item.kind === "note" ? null : library.filePath(item.id);
     if (item.kind !== "note" && (!source || !fs.existsSync(source))) continue; // only what's really there
     resources.push({
+      file: source,
       ref: item.id,
       kind: item.kind,
       fileType: item.fileType,
@@ -307,29 +311,75 @@ async function exportTo(id, target) {
       ...(item.meta?.regionId ? { regionId: item.meta.regionId } : {}),
       ...(item.meta?.atlas ? { atlas: atlasProvenance(item.meta.atlas), license: String(item.meta.license ?? "").slice(0, 400) } : {}),
       body: item.kind === "note" ? item.body ?? "" : undefined,
-      data: source ? fs.readFileSync(source).toString("base64") : undefined,
     });
   }
-  const manifest = {
+  const head = {
     format: PACK_FORMAT,
     version: VERSION,
     exportedAt: now(),
     pack: { name: pack.name, notes: pack.notes, checklist: pack.checklist, cover: pack.cover },
-    resources,
   };
-  const zipped = zlib.gzipSync(Buffer.from(JSON.stringify(manifest)));
-  if (zipped.length > MAX_PACK_FILE) return { ok: false, error: "this pack is too big to share as one file (300 MB max)" };
-  fs.writeFileSync(`${target}.part`, zipped);
-  fs.renameSync(`${target}.part`, target);
-  return { ok: true, size: zipped.length, resources: resources.length };
+  // the same gzip-compressed json as always, written piece by piece: the files are read in chunks
+  // and never held in memory all at once, and the window stays responsive while it's written
+  const part = `${target}.part`;
+  let size = 0;
+  try {
+    await pipeline(
+      () => manifestChunks(head, resources),
+      zlib.createGzip(),
+      async function* limit(source) {
+        for await (const chunk of source) {
+          size += chunk.length;
+          if (size > MAX_PACK_FILE) throw Object.assign(new Error("too big"), { tooBig: true });
+          yield chunk;
+        }
+      },
+      fs.createWriteStream(part),
+    );
+    await fsp.rename(part, target);
+  } catch (error) {
+    await fsp.rm(part, { force: true }).catch(() => {});
+    return { ok: false, error: error?.tooBig ? "this pack is too big to share as one file (300 MB max)" : "the pack couldn't be written there" };
+  }
+  return { ok: true, size, resources: resources.length };
+}
+
+/** the manifest json, with each file's bytes as base64 in its "data" field */
+async function* manifestChunks(head, resources) {
+  yield `${JSON.stringify(head).slice(0, -1)},"resources":[`;
+  for (const [i, { file, ...fields }] of resources.entries()) {
+    const json = JSON.stringify(fields);
+    yield (i > 0 ? "," : "") + (file ? `${json.slice(0, -1)},"data":"` : json);
+    if (!file) continue;
+    const input = await fsp.open(file, "r");
+    try {
+      // whole chunks of a multiple of 3 bytes, so the base64 pieces join up without padding between them
+      const chunk = Buffer.alloc(3 * 256 * 1024);
+      for (;;) {
+        let filled = 0;
+        while (filled < chunk.length) {
+          const { bytesRead } = await input.read(chunk, filled, chunk.length - filled, null);
+          if (bytesRead === 0) break;
+          filled += bytesRead;
+        }
+        if (filled > 0) yield chunk.toString("base64", 0, filled);
+        if (filled < chunk.length) break;
+      }
+    } finally {
+      await input.close();
+    }
+    yield '"}';
+  }
+  yield "]}";
 }
 
 async function importFrom(source) {
-  const stat = fs.statSync(source);
+  const stat = await fsp.stat(source);
   if (stat.size > MAX_PACK_FILE) return { ok: false, error: "this file is too big (300 MB max)" };
   let manifest;
   try {
-    const raw = zlib.gunzipSync(fs.readFileSync(source), { maxOutputLength: MAX_PACK_CONTENT });
+    // unpacked off the main thread: a big pack doesn't freeze the window
+    const raw = await promisify(zlib.gunzip)(await fsp.readFile(source), { maxOutputLength: MAX_PACK_CONTENT });
     manifest = JSON.parse(raw.toString("utf8"));
   } catch {
     return { ok: false, error: "this isn't a fjord ranger trip pack" };
