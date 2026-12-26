@@ -1,0 +1,43 @@
+{
+  "format": 1,
+  "sources": [
+    {
+      "id": "protomaps-osm",
+      "name": "Protomaps basemap, OpenStreetMap data",
+      "url": "https://data.source.coop/protomaps/openstreetmap/v4.pmtiles",
+      "host": "data.source.coop",
+      "provider": "Source Cooperative",
+      "schema": "4",
+      "dataDate": "2026-03-31",
+      "attribution": "© OpenStreetMap contributors",
+      "license": "OpenStreetMap data: ODbL 1.0 (produced work, attribution required). Natural Earth: public domain. Basemap schema and build: Protomaps.",
+      "maxzoom": 15
+    }
+  ],
+  "overview": {
+    "file": "world.pmtiles",
+    "size": 14875921,
+    "sha256": "e2491dbc4419c101510f330eb11ec8251dd8dd9abdc164014114bcc81314560c",
+    "maxzoom": 5,
+    "dataDate": "2026-03-31",
+    "attribution": "© OpenStreetMap contributors"
+  },
+  "extractor": {
+    "name": "go-pmtiles",
+    "version": "1.31.2",
+    "file": "pmtiles.exe",
+    "sha256": "5d6fe5b31e5626fe894c150456558100faa0ff6b6346af7a3158d503741d13db",
+    "release": "https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Windows_x86_64.zip",
+    "releaseSha256": "a658baa4d7e55020aef6ca17bd9ff9faa1582671266b36f58c52db0ac8e785a1",
+    "license": "BSD-3-Clause, Copyright 2021 Protomaps LLC"
+  },
+  "limits": {
+    "maxBytes": 300000000,
+    "maxAreaKm2": { "standard": 10000, "detailed": 2500 },
+    "maxTiles": 40000
+  },
+  "details": {
+    "standard": { "maxzoom": 14 },
+    "detailed": { "maxzoom": 15 }
+  }
+}

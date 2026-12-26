@@ -24,3 +24,6 @@ release
 *.njsproj
 *.sln
 *.sw?
+
+# fetched and checksum-verified by scripts/fetch-atlas-tools.cjs
+atlas/bin
