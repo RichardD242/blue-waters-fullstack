@@ -379,6 +379,11 @@ class TabManager {
       event.preventDefault();
       this.openExternal(url);
     });
+    // a server redirect comes from a website even while the tab still shows a fjord page (typed
+    // address, link from the home page): it may only lead to another website, never to fjord://
+    wc.on("will-redirect", (event, legacyUrl) => {
+      if (!isWebUrl(event.url ?? legacyUrl)) event.preventDefault();
+    });
 
     wc.on("before-input-event", (event, input) => {
       if (input.type === "keyDown" && !input.control && !input.meta && (input.key.length === 1 || input.key === "Backspace")) tab.typed = true;

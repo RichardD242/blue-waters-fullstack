@@ -601,13 +601,27 @@ handle("library:refresh", ["fjord"], async (_event, _kind, id) => {
     show: false,
     webPreferences: { partition: PARTITIONS[dataKey()] ?? PARTITIONS.bluewaters, sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
+  // the hidden page can't open windows, play sound or leave the web, and gets a minute at most
+  hidden.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  hidden.webContents.setAudioMuted(true);
+  hidden.webContents.on("will-navigate", (event) => {
+    if (!isWebUrl(event.url)) event.preventDefault();
+  });
+  hidden.webContents.on("will-redirect", (event) => {
+    if (!isWebUrl(event.url)) event.preventDefault();
+  });
+  let timer;
   try {
-    await hidden.loadURL(item.sourceUrl);
+    await Promise.race([
+      hidden.loadURL(item.sourceUrl),
+      new Promise((_resolve, reject) => (timer = setTimeout(() => reject(new Error("timeout")), 60_000))),
+    ]);
     await new Promise((r) => setTimeout(r, 1500)); // let late content settle
     return await library.savePage(hidden.webContents);
   } catch {
     return { ok: false, error: "the page couldn't be loaded" };
   } finally {
+    clearTimeout(timer);
     hidden.destroy();
   }
 });
