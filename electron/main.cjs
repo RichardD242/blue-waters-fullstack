@@ -320,7 +320,7 @@ function createWindow() {
       if (!target) return;
       if (target.query && !tab.private && tabs?.dataKey !== "military") {
         store.addHistory(tabs.dataKey, target.query);
-        hybrid.reindex(tabs.dataKey, "history");
+        hybrid.reindex(tabs.dataKey, "queries");
         broadcastData("history");
       }
       tabs?.create({ url: target.url, private: tab.private, afterId: tab.id });
@@ -523,7 +523,7 @@ handle("search:dispatch", ["ui", "fjord"], (event, kind, text, scope) => {
   lastDispatch = { key: dedupeKey, at: Date.now() };
   if (target.query && !noTraces(event, kind)) {
     store.addHistory(dataKey(), target.query);
-    hybrid.reindex(dataKey(), "history");
+    hybrid.reindex(dataKey(), "queries");
     broadcastData("history");
   }
   navigateFor(event, kind, target.url);
@@ -555,7 +555,7 @@ handle("suggestion:open", ["ui", "fjord"], (event, kind, item) => {
   if (!target) return false;
   if (target.query && !noTraces(event, kind)) {
     store.addHistory(dataKey(), target.query);
-    hybrid.reindex(dataKey(), "history");
+    hybrid.reindex(dataKey(), "queries");
     broadcastData("history");
   }
   navigateFor(event, kind, target.url);
@@ -576,7 +576,7 @@ library.setOnChange((item, removed) => {
 });
 library.setOnReplaced((oldId, newId) => packs.replaceItem(oldId, newId));
 packs.setOnChange(() => {
-  hybrid.reindexLibrary();
+  hybrid.reindexPacks();
   broadcastData("packs");
 });
 // a coverage check finished: pack readiness may have changed
@@ -763,7 +763,7 @@ handle("history:visits", ["fjord"], () => store.getVisits(dataKey()).slice(0, 50
 handle("history:add", ["ui", "fjord"], (event, kind, query) => {
   if (noTraces(event, kind)) return store.getHistory(dataKey());
   const list = store.addHistory(dataKey(), query);
-  hybrid.reindex(dataKey(), "history");
+  hybrid.reindex(dataKey(), "queries");
   broadcastData("history");
   return list;
 });

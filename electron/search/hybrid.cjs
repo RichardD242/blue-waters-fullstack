@@ -58,13 +58,12 @@ const visitDocs = (key) =>
 const bookmarkDocs = (key) =>
   store.getBookmarks(key).map((b) => ({ id: `${key}:bookmark:${b.url}`, title: b.title, body: b.description ?? "", url: b.url, meta: { time: b.addedAt ?? 0 } }));
 
+/** what: "queries" (past searches only), "history" (searches and visited pages), "bookmarks" or "all" */
 function reindex(key, what) {
   if (key === "military") return; // never indexed
   try {
-    if (what === "history" || what === "all") {
-      localIndex.replaceAll(key, "history", historyDocs(key));
-      localIndex.replaceAll(key, "visit", visitDocs(key));
-    }
+    if (what === "queries" || what === "history" || what === "all") localIndex.replaceAll(key, "history", historyDocs(key));
+    if (what === "history" || what === "all") localIndex.replaceAll(key, "visit", visitDocs(key));
     if (what === "bookmarks" || what === "all") localIndex.replaceAll(key, "bookmark", bookmarkDocs(key));
   } catch (error) {
     console.error("fjord index:", error.message);
@@ -74,6 +73,15 @@ function reindex(key, what) {
 function reindexLibrary() {
   try {
     localIndex.replaceAll("library", "resource", library.indexDocs());
+  } catch (error) {
+    console.error("fjord index:", error.message);
+  }
+  reindexPacks();
+}
+
+/** packs only (a checklist tick doesn't need every saved document read again) */
+function reindexPacks() {
+  try {
     localIndex.replaceAll("library", "pack", packs.indexDocs());
   } catch (error) {
     console.error("fjord index:", error.message);
@@ -190,4 +198,4 @@ function suggest(text, { key, tabs, mode }) {
   return items;
 }
 
-module.exports = { resolve, suggest, searchLocal, reindex, reindexLibrary, rebuildAll, indexVisit, isFjordUrl, looksLikeUrl, localSearchUrl };
+module.exports = { resolve, suggest, searchLocal, reindex, reindexLibrary, reindexPacks, rebuildAll, indexVisit, isFjordUrl, looksLikeUrl, localSearchUrl };

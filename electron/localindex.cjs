@@ -52,10 +52,11 @@ function transaction(fn) {
   }
 }
 
-/** doc: { id, scope, kind, title, body?, url?, meta? } */
-function insert(d, doc) {
-  d.prepare("DELETE FROM entries WHERE doc_id = ?").run(doc.id);
-  d.prepare("INSERT INTO entries (doc_id, scope, kind, title, body, url, meta) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
+const INSERT = "INSERT INTO entries (doc_id, scope, kind, title, body, url, meta) VALUES (?, ?, ?, ?, ?, ?, ?)";
+
+/** doc: { id, scope, kind, title, body?, url?, meta? }. the caller makes sure the id isn't in the index yet */
+function add(statement, doc) {
+  statement.run(
     doc.id,
     doc.scope,
     doc.kind,
@@ -67,18 +68,31 @@ function insert(d, doc) {
 }
 
 function upsert(doc) {
-  transaction((d) => insert(d, doc));
+  transaction((d) => {
+    d.prepare("DELETE FROM entries WHERE doc_id = ?").run(doc.id);
+    add(d.prepare(INSERT), doc);
+  });
 }
 
 function remove(id) {
   open().prepare("DELETE FROM entries WHERE doc_id = ?").run(id);
 }
 
-/** replace every entry of one kind in one scope (history, visits, bookmarks, library) */
+/**
+ * replace every entry of one kind in one scope (history, visits, bookmarks, library). ids carry their
+ * scope and kind, so after the delete none of them is left; a repeated id keeps its last version.
+ * (deleting each id on its own would scan the whole table once per entry: minutes for a long history)
+ */
 function replaceAll(scope, kind, docs) {
+  const unique = new Map();
+  for (const doc of docs) {
+    unique.delete(doc.id);
+    unique.set(doc.id, doc);
+  }
   transaction((d) => {
     d.prepare("DELETE FROM entries WHERE scope = ? AND kind = ?").run(scope, kind);
-    for (const doc of docs) insert(d, { ...doc, scope, kind });
+    const statement = d.prepare(INSERT);
+    for (const doc of unique.values()) add(statement, { ...doc, scope, kind });
   });
 }
 
