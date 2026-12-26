@@ -3,13 +3,13 @@
 //   dev:  forwards to the Vite dev server (ELECTRON_START_URL)
 //   prod: serves files from dist/, never outside it
 
-const { protocol, net } = require("electron");
+const { protocol, net, webContents } = require("electron");
 const path = require("node:path");
 const fs = require("node:fs");
 const { pathToFileURL } = require("node:url");
 
 const SCHEME = "fjord";
-const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "maps", "about", "suggestions"];
+const PAGES = ["home", "search", "history", "offline", "settings", "bookmarks", "downloads", "packs", "maps", "atlas", "about", "suggestions"];
 const DIST = path.resolve(__dirname, "..", "dist");
 
 /** must run before app "ready" */
@@ -93,15 +93,35 @@ function createHandler(devServerUrl) {
 let handler = null;
 const handled = new WeakSet();
 
+/**
+ * may this request for a fjord:// file go ahead? the handler itself can't tell who asks (no origin,
+ * no referrer reach it), so this looks at the page that asks: only fjord pages may load fjord files.
+ * a website's fetch, image, script, frame or worker gets nothing. opening a fjord page in a tab is a
+ * navigation, which the tabs decide on
+ */
+function fjordRequestAllowed(details) {
+  if (details.resourceType === "mainFrame") return true;
+  let from = "";
+  try {
+    from = details.frame?.top?.url ?? details.frame?.url ?? "";
+  } catch {}
+  if (!from && details.webContentsId) {
+    const wc = webContents.fromId(details.webContentsId);
+    from = wc && !wc.isDestroyed() ? wc.getURL() : "";
+  }
+  return !from || /^fjord:\/\//i.test(from);
+}
+
 /** custom protocols are per session: call this for every session a tab (or the overlay) can use */
 function serveFjordOn(ses, devServerUrl) {
   if (handled.has(ses)) return;
   handler ??= createHandler(devServerUrl);
   if (!ses.protocol.isProtocolHandled(SCHEME)) ses.protocol.handle(SCHEME, handler);
+  ses.webRequest.onBeforeRequest({ urls: [`${SCHEME}://*/*`] }, (details, callback) => callback({ cancel: !fjordRequestAllowed(details) }));
   handled.add(ses);
 }
 
 const FJORD_URL = new RegExp(`^fjord://(${PAGES.join("|")})(?=$|[/?#])`, "i");
 const isFjordUrl = (value) => FJORD_URL.test(String(value));
 
-module.exports = { registerFjordScheme, serveFjordOn, isFjordUrl, PAGES };
+module.exports = { registerFjordScheme, serveFjordOn, isFjordUrl, fjordRequestAllowed, PAGES };
