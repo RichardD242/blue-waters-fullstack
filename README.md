@@ -56,6 +56,7 @@ a mode changes how the browser behaves. it works in either environment and gives
 - typing a search looks on this device first; choose "web" to search online
 - a save button next to the address bar keeps the page you're on, or puts it straight into a trip pack
 - your trip packs are on the home page, ready to open
+- a globe in the toolbar opens fjord atlas, to make offline maps
 
 ## search: fjord hybrid search
 
@@ -96,6 +97,19 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 - the map reads its file only through a bounded byte-range bridge (a library map id, nothing else); fonts, symbols and the map worker ship inside the app. no server, no network: it works after a restart with wi-fi off
 - credits (© OpenStreetMap contributors, ODbL) stay visible on the map; data sources and how the region is built are in `maps/README.md`
 - routes and maps are for planning and reference: no live position, no turn-by-turn navigation. a map page saved from a website is only a picture of that page; an interactive map needs its own map file
+
+**fjord atlas** (`fjord://atlas`, offroad mode only: the globe in the toolbar)
+
+- **what it does:** makes an offline map of any area you choose. Find a place, or select an area and adjust its corners (mouse or arrow keys), or fit it to a route. Pick standard (zoom 14) or detailed (zoom 15) and a name. Before saving you see an estimated size worked out from the source itself, plus the download.
+- **where the data comes from:**
+  - The Protomaps build of OpenStreetMap on Source Cooperative (data of 31 March 2026).
+  - It's read in byte ranges by go-pmtiles, which ships with the app. Only the chosen area is downloaded, never the 135 GB world archive, and the source is never used as a live map.
+  - An area inside a Protomaps map that's already in the library can be cut from it offline.
+- **checks:** every map is checked before it joins the library (integrity, format, area, detail, sampled tiles). It keeps its source, date, licence and area.
+- **trip packs:** from a pack, Atlas fits the area to the pack's route and saves the map into that pack.
+- **cancelling:** cancel at any time. Nothing half-made is kept. Leaving offroad mode stops a map that's being made.
+- **gated:** outside offroad mode the page only explains this and offers to turn offroad on. Private tabs and websites can't use it.
+- **more:** sources, licences, limits and safety rules are in `atlas/README.md`.
 
 ## everyday browsing
 
@@ -150,7 +164,7 @@ fjord ranger is built the way chromium-based browsers are:
 - **the main process owns the tabs** (`electron/tabs.cjs`): every tab is a `WebContentsView`; only the active one is attached to the window
 - **the window only draws the browser chrome** (tab bar, toolbar) and the full-window screens (lock, welcome, name, environment picker). while one of those shows, no page is visible
 - **fjord ranger's own pages are real pages at `fjord://` addresses** (`electron/protocol.cjs`): home, search, history, bookmarks, downloads, offline, packs, settings. dropdowns and the menu are drawn in a small overlay page above the website
-- **two preloads**: `preload-ui.cjs` for the window, `preload-fjord.cjs` for fjord pages (it exposes nothing on websites). websites run sandboxed with no node access, can't open `fjord://` pages, and every ipc channel checks who is asking
+- **two preloads**: `preload-ui.cjs` for the window, `preload-fjord.cjs` for fjord pages (it exposes nothing on websites). websites run sandboxed with no node access, can't open `fjord://` pages or load their files, and every ipc channel checks who is asking. fjord atlas's channels also check the page (`fjord://atlas`), the tab (not private) and the mode (offroad)
 - **data in the main process**: `store.cjs` (app state, history, visits, bookmarks), `library.cjs`, `packs.cjs`, `localindex.cjs` (fts5), `search/` (providers and the hybrid dispatch), `downloads.cjs`
 
 ## project structure
@@ -181,6 +195,7 @@ electron/
 ├── maps.cjs                  map regions (catalog, install, download) and the map view's read bridge
 ├── coverage.cjs              does a map really cover a route (from its tiles)
 ├── pmtiles-file.cjs          reading .pmtiles files in byte ranges
+├── atlas.cjs                 fjord atlas: source checks, the extractor process, verifying and saving new maps
 ├── backup.cjs                .fjordbackup files (tar) and restore
 ├── bookmarks-io.cjs          bookmarks.html import and export
 ├── settings.cjs              search engine setting
@@ -205,7 +220,7 @@ that's all: no `.env`, no keys, no servers. this starts the vite dev server and 
 npm run electron:build
 ```
 
-type-checks, builds, and packages with `electron-builder` into `release/`: an nsis installer on windows, a `.dmg` on macos, an appimage on linux. build each on its own system (or in ci). the installed app uses the bundled files and needs nothing else.
+fetches fjord atlas's map extractor (go-pmtiles, pinned and sha-256 checked: `npm run atlas:tools`), type-checks, builds, and packages with `electron-builder` into `release/`: an nsis installer on windows, a `.dmg` on macos, an appimage on linux. build each on its own system (or in ci). the installed app uses the bundled files and needs nothing else.
 
 ### signing and updates (not done yet)
 

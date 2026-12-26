@@ -30,6 +30,8 @@ jobs:
           test -f "release-notes/$version.md" || { echo "release-notes/$version.md is missing"; exit 1; }
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: npm ci
+      # fjord atlas's map extractor: pinned release, sha-256 checked before it's used
+      - run: node scripts/fetch-atlas-tools.cjs
       - run: npm run build
       - name: package the app as a zip
         run: npx electron-builder --win zip --x64 --publish never
