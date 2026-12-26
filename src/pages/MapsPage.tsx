@@ -5,6 +5,7 @@ import type { LibraryItem, RouteData, TripPack } from "../browser/types.ts";
 import type { MapRegion, RouteCoverage } from "../electron.d.ts";
 import { formatSize } from "./usePacks.ts";
 import { go, useTitle } from "./usePage.ts";
+import { useAppState } from "../fjordranger/appState.ts";
 
 const FjordMap = lazy(() => import("../browser/maps/FjordMap.tsx"));
 
@@ -47,6 +48,7 @@ export default function MapsPage() {
   const bridge = window.electron;
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const packId = params.get("pack");
+  const offroad = useAppState().mode === "offroad";
   const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [regions, setRegions] = useState<MapRegion[]>([]);
   const [pack, setPack] = useState<TripPack | null>(null);
@@ -376,6 +378,15 @@ export default function MapsPage() {
                 </button>
                 <p className="text-xs text-slate-400 dark:text-slate-500">.pmtiles or .mbtiles maps, .gpx routes. a saved map web page is only a picture.</p>
               </div>
+              {offroad && (
+                <button
+                  type="button"
+                  onClick={() => go(`fjord://atlas${pack ? `?${new URLSearchParams({ pack: pack.id, ...(routeItem ? { route: routeItem.id } : {}) })}` : ""}`)}
+                  className={`${textButton} self-start`}
+                >
+                  create a map with Atlas
+                </button>
+              )}
               {notice && <p className={warn}>{notice}</p>}
               {map && (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

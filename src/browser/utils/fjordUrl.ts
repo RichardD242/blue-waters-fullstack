@@ -1,10 +1,10 @@
 // Fjord Ranger's own pages are real pages at fjord:// addresses (like chrome://):
-//   fjord://home   fjord://search?q=…   fjord://history   fjord://offline   fjord://settings
+//   fjord://home   fjord://search?q=…   fjord://history   fjord://offline   fjord://settings   fjord://atlas
 // Only these names count: "fjord:test" or "fjord ranger" are searches.
 import type { TabState } from "../types.ts";
 
 export const FJORD_SCHEME = "fjord://";
-const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|maps|about|suggestions)(?=$|[/?#])/i;
+const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|maps|atlas|about|suggestions)(?=$|[/?#])/i;
 
 export function isFjordUrl(value: string): boolean {
   return FJORD_URL.test(value.trim());

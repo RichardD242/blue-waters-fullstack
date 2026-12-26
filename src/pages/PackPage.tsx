@@ -3,6 +3,7 @@ import { ArrowLeft, Backpack, Check, Copy, FilePlus2, Library, Map as MapIcon, S
 import type { LibraryItem, LibraryKind, TripPack } from "../browser/types.ts";
 import { formatSize, readinessText } from "./usePacks.ts";
 import { go, useTitle } from "./usePage.ts";
+import { useAppState } from "../fjordranger/appState.ts";
 
 const GROUPS: { label: string; kinds: LibraryKind[] }[] = [
   { label: "maps and routes", kinds: ["map", "route"] },
@@ -35,6 +36,9 @@ export default function PackPage({ id }: { id: string }) {
   const [adding, setAdding] = useState(false);
   // a route in this pack that an offered region would cover, but the map isn't in the pack yet
   const neededRegion = pack?.routes?.find((r) => r.state === "map-needed" && r.regionId) ?? null;
+  // no offered region has it: in offroad mode, Fjord Atlas can make the map for the route
+  const offroad = useAppState().mode === "offroad";
+  const atlasRoute = !neededRegion && offroad ? pack?.routes?.find((r) => ["map-needed", "route-only", "partial"].includes(r.state)) ?? null : null;
 
   /** adds the region's map to the library (once) and to this pack */
   async function addRegion(regionId: string) {
@@ -153,6 +157,11 @@ export default function PackPage({ id }: { id: string }) {
           {neededRegion && (
             <button type="button" onClick={() => addRegion(neededRegion.regionId!)} disabled={adding} className="self-start text-sm text-(--accent) hover:underline disabled:opacity-50">
               {adding ? "adding the map" : `add the ${neededRegion.regionName} map to this pack`}
+            </button>
+          )}
+          {atlasRoute && (
+            <button type="button" onClick={() => go(`fjord://atlas?${new URLSearchParams({ pack: id, route: atlasRoute.id })}`)} className="self-start text-sm text-(--accent) hover:underline">
+              make a map for {atlasRoute.title} with Atlas
             </button>
           )}
         </div>

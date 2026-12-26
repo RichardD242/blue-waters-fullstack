@@ -15,6 +15,7 @@ import {
   Download,
   ChevronDown,
   AlertTriangle,
+  Globe,
 } from "lucide-react";
 import TabBar from "./components/TabBar.tsx";
 import AddressBar from "./components/AddressBar.tsx";
@@ -475,6 +476,18 @@ export default function Browser({ theme, mode }: BrowserProps) {
               ) : (
                 <HardDriveDownload size={16} />
               )}
+            </button>
+          )}
+          {offroad && (
+            <button
+              type="button"
+              onClick={() => go("fjord://atlas")}
+              aria-label="Fjord Atlas"
+              aria-current={active && /^fjord:\/\/atlas(?=$|[/?#])/i.test(active.url) ? "page" : undefined}
+              title="Fjord Atlas"
+              className={toolbarButton}
+            >
+              <Globe size={16} />
             </button>
           )}
           {visibleDownloads.length > 0 && (

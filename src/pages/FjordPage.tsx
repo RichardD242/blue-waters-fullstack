@@ -11,6 +11,7 @@ import PacksPage from "./PacksPage.tsx";
 import PackPage from "./PackPage.tsx";
 import AboutPage from "./AboutPage.tsx";
 import MapsPage from "./MapsPage.tsx";
+import AtlasPage from "./AtlasPage.tsx";
 import { usePageTheme } from "./usePage.ts";
 
 // fjord://<page>: the same components as before, now as real pages in a tab
@@ -41,6 +42,8 @@ function pageFor(page: string) {
       return <AboutPage />;
     case "maps":
       return <MapsPage />;
+    case "atlas":
+      return <AtlasPage />;
     default:
       return <HomePage />;
   }

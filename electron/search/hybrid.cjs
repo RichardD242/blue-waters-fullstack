@@ -11,7 +11,7 @@ const library = require("../library.cjs");
 const packs = require("../packs.cjs");
 const store = require("../store.cjs");
 
-const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|maps|about|suggestions)(?=$|[/?#])/i;
+const FJORD_URL = /^fjord:\/\/(home|search|history|offline|settings|bookmarks|downloads|packs|maps|atlas|about|suggestions)(?=$|[/?#])/i;
 const isFjordUrl = (value) => FJORD_URL.test(String(value).trim());
 
 // same rules as the address bar (src/browser/utils/url.ts)
@@ -169,6 +169,10 @@ function suggest(text, { key, tabs, mode }) {
   }
 
   const matches = (...fields) => fields.some((f) => String(f ?? "").toLowerCase().includes(lower));
+  // fjord atlas lives in offroad mode only
+  if (mode === "offroad" && lower.length >= 3 && ("fjord atlas".includes(lower) || "atlas".startsWith(lower) || /^(offline )?maps? (maker|making)|^make (an? )?(offline )?map/.test(lower))) {
+    add({ type: "page", label: "Fjord Atlas", value: "fjord://atlas", detail: "make an offline map of an area" });
+  }
   for (const tab of tabs ?? []) {
     if (/^https?:/i.test(tab.url) && matches(tab.title, tab.url)) add({ type: "tab", label: tab.title || tab.url, value: tab.url, tabId: tab.id, detail: "open tab" });
   }
