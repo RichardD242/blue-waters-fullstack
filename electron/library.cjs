@@ -12,6 +12,8 @@ const { randomUUID } = require("node:crypto");
 const { pathToFileURL, fileURLToPath } = require("node:url");
 const pdfText = require("./pdf-text.cjs");
 const pmtilesFile = require("./pmtiles-file.cjs");
+const fileCheck = require("./file-check.cjs");
+const mhtml = require("./mhtml.cjs");
 const { writeFileAtomic } = require("./atomic-file.cjs");
 
 const VERSION = 1;
@@ -40,12 +42,14 @@ const indexFile = () => path.join(dir(), "index.json");
 const legacyDir = () => path.join(app.getPath("userData"), "offline");
 
 let items = null;
+let bySource = null; // address -> item, built when it's asked for
 let onChange = () => {};
 let onReplaced = () => {}; // (oldId, newId): an older duplicate was folded into an existing item
 
 // ---------- storage ----------
 
 function writeIndex() {
+  bySource = null;
   writeAtomic(indexFile(), JSON.stringify({ version: VERSION, items }, null, 2));
 }
 
@@ -151,6 +155,61 @@ function publicItem(item) {
 
 function list() {
   return load().map(publicItem);
+}
+
+// ---------- the same page, saved before? ----------
+
+const TRACKING = /^(utm_\w+|fbclid|gclid|mc_eid|igshid)$/i;
+
+/** two addresses with the same key show the same page: no #section, no tracking, no sign-in in the address */
+function pageKey(address) {
+  try {
+    const u = new URL(address);
+    u.username = "";
+    u.password = "";
+    if (!/^#[!/]/.test(u.hash)) u.hash = ""; // #/ and #! addresses are pages of their own
+    for (const name of [...u.searchParams.keys()]) if (TRACKING.test(name)) u.searchParams.delete(name);
+    return u.href;
+  } catch {
+    return String(address);
+  }
+}
+
+/** an address as it may be kept: a name and password in it are never stored */
+function safeAddress(address) {
+  try {
+    const u = new URL(address);
+    if (!u.username && !u.password) return address;
+    u.username = "";
+    u.password = "";
+    return u.href;
+  } catch {
+    return address;
+  }
+}
+
+function findSource(address) {
+  load();
+  if (!bySource) {
+    bySource = new Map();
+    // the newest comes first in the library and wins
+    for (const i of items) if ((i.kind === "page" || i.kind === "pdf") && i.sourceUrl && !bySource.has(pageKey(i.sourceUrl))) bySource.set(pageKey(i.sourceUrl), i);
+  }
+  return bySource.get(pageKey(address)) ?? null;
+}
+
+/** the saved copy of a web address that can really be opened, or null */
+function savedCopy(address) {
+  if (!/^https?:/i.test(String(address))) return null;
+  const item = findSource(address);
+  return item && !problem(item) ? publicItem(item) : null;
+}
+
+/** what's wrong with an item's file on this computer, or null */
+function problem(item) {
+  if (item.kind === "note") return null;
+  const file = filePath(item);
+  return file ? fileCheck.problem(file, item) : "the file is missing";
 }
 
 function get(id) {
@@ -391,27 +450,66 @@ function newItem(fields) {
   return { id: randomUUID(), tags: [], savedAt: new Date().toISOString(), size: 0, ...fields };
 }
 
-/** save the page shown in a tab: its readable text + an mhtml snapshot made by chromium */
-async function savePage(contents) {
+// looked up in the page: is it chromium's pdf viewer, is there a sign-in form in view, its readable text
+const LOOK = `(() => {
+  const seen = (e) => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.opacity !== "0"; };
+  return {
+    pdf: document.contentType === "application/pdf" || Boolean(document.querySelector('embed[type="application/pdf"], embed[type="application/x-google-chrome-pdf"]') && document.body?.childElementCount === 1),
+    signIn: [...document.querySelectorAll('input[type="password"]')].some(seen),
+    text: document.body ? document.body.innerText : "",
+  };
+})()`;
+
+// many websites load a picture only when someone scrolls to it; a snapshot would be without those.
+// this asks for all of them and waits a moment (a slow picture doesn't stop the page from being saved)
+const PICTURES = `(async () => {
+  const late = [...document.images].filter((i) => i.loading === "lazy" && !i.complete).slice(0, 500);
+  for (const i of late) i.loading = "eager";
+  const end = Date.now() + 10000;
+  while (Date.now() < end && late.some((i) => !i.complete)) await new Promise((r) => setTimeout(r, 100));
+})()`;
+
+/**
+ * save the page shown in a tab: its readable text + an mhtml snapshot made by chromium
+ * skipSignIn: leave pages with an open sign-in form out (saving many at once)
+ * address: what it was asked for as, when a redirect led somewhere else
+ */
+/** a page that never answers (a script in an endless loop) must not hold up everything after it */
+function within(ms, work) {
+  let timer;
+  const late = new Promise((_resolve, reject) => (timer = setTimeout(() => reject(new Error("no answer")), ms)));
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+async function savePage(contents, { skipSignIn = false, address = "" } = {}) {
   if (!contents || contents.isDestroyed()) return { ok: false, error: "there's no page to save" };
-  const url = contents.getURL();
-  if (!/^https?:\/\//i.test(url)) return { ok: false, error: "only web pages can be saved" };
-  if (/\.pdf($|[?#])/i.test(new URL(url).pathname)) return savePdf(url, contents.session, contents.getTitle());
+  if (!/^https?:\/\//i.test(contents.getURL())) return { ok: false, error: "only web pages can be saved" };
+  const url = safeAddress(contents.getURL());
+  if (/\.pdf$/i.test(new URL(url).pathname)) return savePdf(url, contents.session, contents.getTitle());
+  let page = { pdf: false, signIn: false, text: "" };
+  try {
+    page = (await within(15_000, contents.executeJavaScript(LOOK, false))) ?? page;
+  } catch (error) {
+    // without a look at it, nobody knows whether it's a sign-in page
+    if (skipSignIn || error.message === "no answer") return { ok: false, error: "this page isn't answering" };
+  }
+  if (page.pdf) return savePdf(url, contents.session, contents.getTitle());
+  if (skipSignIn && page.signIn) return { ok: false, error: "this page asks you to sign in, so it was left out" };
+
+  await within(15_000, contents.executeJavaScript(PICTURES, false)).catch(() => {});
+  if (contents.isDestroyed()) return { ok: false, error: "the page was closed before it was saved" };
 
   load();
   // saving the same address again updates that item: same id, tags and trip pack membership
-  const existing = items.find((i) => i.kind === "page" && i.sourceUrl === url);
+  const same = findSource(url) ?? (address ? findSource(address) : null);
+  const existing = items.find((i) => i.kind === "page" && i.sourceUrl === url) ?? (same?.kind === "page" ? same : undefined);
   const item = existing ?? newItem({ kind: "page", fileType: "mhtml", title: contents.getTitle() || url, sourceUrl: url });
   item.file = `${item.id}.mhtml`;
   await fsp.mkdir(dir(), { recursive: true });
-  let text = "";
-  try {
-    text = await contents.executeJavaScript("document.body ? document.body.innerText : ''", false);
-  } catch {}
   // write next to the old copy first; the old copy is only replaced once the new one is complete
   const part = path.join(dir(), `${item.id}.saving.mhtml`); // chromium needs the .mhtml ending
   try {
-    await contents.savePage(part, "MHTML");
+    await within(60_000, contents.savePage(part, "MHTML"));
     const { size } = await fsp.stat(part);
     if (!size) throw new Error("empty");
     await fsp.rename(part, filePath(item));
@@ -421,7 +519,7 @@ async function savePage(contents) {
     return { ok: false, error: existing ? "the page couldn't be saved again; your previous copy is still there" : "chromium couldn't save this page" };
   }
   if (contents.getTitle()) item.title = existing?.renamed ? item.title : contents.getTitle();
-  writeText(item, text);
+  writeText(item, page.text);
   if (existing) item.updatedAt = new Date().toISOString();
   else item.savedAt = new Date().toISOString();
   // any older duplicates of the same address (from earlier versions) are folded into this one
@@ -618,14 +716,58 @@ async function describe(item) {
   }
 }
 
-function createNote({ title, body }) {
+/** quote: a passage kept from a page (the note's text has it too, so it's readable everywhere) */
+function createNote({ title, body, sourceUrl = "", quote = "", fromItem = null, sample = false }) {
   load();
   fs.mkdirSync(dir(), { recursive: true });
-  const item = newItem({ kind: "note", fileType: "note", title: String(title || "note").slice(0, 200), sourceUrl: "", body: String(body ?? "").slice(0, MAX_TEXT) });
+  const source = /^https?:\/\//i.test(sourceUrl) ? safeAddress(sourceUrl).slice(0, 2000) : "";
+  const item = newItem({ kind: "note", fileType: "note", title: String(title || "note").slice(0, 200), sourceUrl: source, body: String(body ?? "").slice(0, MAX_TEXT) });
+  const meta = { ...(quote ? { quote: String(quote).slice(0, MAX_QUOTE) } : {}), ...(fromItem ? { fromItem: String(fromItem) } : {}), ...(sample ? { sample: true } : {}) };
+  if (Object.keys(meta).length) item.meta = meta;
   writeText(item, item.body);
   items = [item, ...items];
   changed(item);
   return publicItem(item);
+}
+
+const MAX_QUOTE = 5000;
+
+/** a passage someone marked: kept as a note with where it's from. the same passage twice stays one note */
+function createHighlight({ quote, sourceTitle = "", sourceUrl = "", fromItem = null }) {
+  const text = String(quote ?? "").replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim().slice(0, MAX_QUOTE);
+  if (!text) return null;
+  const source = safeAddress(String(sourceUrl));
+  const known = load().find((i) => i.kind === "note" && i.meta?.quote === text && (fromItem ? i.meta.fromItem === fromItem : i.sourceUrl === source));
+  if (known) return publicItem(known);
+  const short = text.replace(/\s+/g, " ");
+  return createNote({
+    title: short.length > 70 ? `${short.slice(0, 68).replace(/\s+\S*$/, "")}…` : short,
+    body: [`“${text}”`, "", [sourceTitle, /^https?:/i.test(source) ? source : ""].filter(Boolean).join("\n")].join("\n").trim(),
+    sourceUrl: source,
+    quote: text,
+    fromItem,
+  });
+}
+
+// ---------- the reading view ----------
+
+/** the html inside a saved page, as text: the reading view takes only words and structure from it */
+async function article(id) {
+  const item = get(id);
+  if (!item || !item.available) return null;
+  const file = filePath(item);
+  let html = null;
+  try {
+    if (item.kind === "page") html = await mhtml.readHtml(file);
+    else if (item.kind === "document" && /^html?$/.test(item.fileType) && item.size < 8 * 1024 * 1024) html = await fsp.readFile(file, "utf8");
+  } catch {}
+  return html ? { item, html } : null;
+}
+
+async function articleImage(id, address) {
+  const item = get(id);
+  if (item?.kind !== "page" || !item.available) return null;
+  return mhtml.readImage(filePath(item), String(address)).catch(() => null);
 }
 
 // ---------- editing ----------
@@ -681,6 +823,7 @@ async function remove(id) {
 }
 
 function clearAll() {
+  bySource = null;
   load();
   for (const id of [...tileDbs.keys()]) closeTiles(id);
   fs.rmSync(dir(), { recursive: true, force: true });
@@ -725,6 +868,21 @@ module.exports = {
   savePdf,
   importFiles,
   createNote,
+  createHighlight,
+  article,
+  articleImage,
+  savedCopy,
+  pageKey,
+  /** what's wrong with this item's file, looked up on disk, or null */
+  problem: (id) => {
+    const item = load().find((i) => i.id === id);
+    return item ? problem(item) : "the file is missing";
+  },
+  /** how much readable text was saved with it */
+  textLength: (id) => {
+    const item = load().find((i) => i.id === id);
+    return item ? readText(item).length : 0;
+  },
   update,
   remove,
   clearAll,

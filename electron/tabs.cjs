@@ -3,7 +3,7 @@
 // window (over the page area); the others stay alive in the background, so switching never reloads.
 // The window UI only draws the tab bar + toolbar and gets "tabs:state" pushed on every change.
 
-const { WebContentsView, Menu, clipboard, session, shell } = require("electron");
+const { WebContentsView, Menu, clipboard, net, session, shell } = require("electron");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const store = require("./store.cjs");
@@ -26,6 +26,9 @@ const DISCARD_AFTER_MS = 30 * 60 * 1000;
 const DISCARD_CHECK_MS = 60 * 1000;
 
 const isWebUrl = (url) => /^https?:\/\//i.test(String(url));
+// the website can't be reached (no connection, no such host, refused, too slow, broken off, dead proxy)
+const UNREACHABLE = new Set([-7, -21, -100, -101, -102, -105, -106, -109, -118, -130, -137]);
+const MAX_TRIP_TABS = 20;
 /** what the site information button shows */
 function securityOf(url, error, mixed) {
   if (/^fjord:/i.test(url)) return "internal";
@@ -159,7 +162,7 @@ class TabManager {
     }
     // restored tabs load lazily: no page until a tab is shown for the first time
     for (const t of list) {
-      const tab = this.create({ url: t.url, title: t.title, activate: false, lazy: true, pinned: Boolean(t.pinned) });
+      const tab = this.create({ url: t.url, title: t.title, activate: false, lazy: true, pinned: Boolean(t.pinned), trip: typeof t.trip === "string" ? t.trip : null });
       tab.history = savedHistory(t);
     }
     const active = this.tabs[Math.min(Math.max(Number(saved.active) || 0, 0), this.tabs.length - 1)];
@@ -180,7 +183,7 @@ class TabManager {
 
   // ---------- tabs ----------
 
-  create({ url = HOME, private: isPrivate = false, activate = true, lazy = false, title = "", afterId = null, pinned = false } = {}) {
+  create({ url = HOME, private: isPrivate = false, activate = true, lazy = false, title = "", afterId = null, pinned = false, trip = null } = {}) {
     if (!this.dataKey) return null;
     const priv = Boolean(isPrivate) && !this.military;
     const tab = {
@@ -198,6 +201,8 @@ class TabManager {
       audible: false,
       muted: false,
       zoom: 1,
+      status: 0, // the website's answer (200, 404, …)
+      trip, // opened from this trip pack: prefers the saved copy when the website can't be reached
       typed: false, // something was typed into this page: never discard it
       lastActive: Date.now(),
     };
@@ -225,6 +230,14 @@ class TabManager {
 
   ensureView(tab) {
     if (tab.view) return tab.view;
+    // a trip's page, opened for the first time without a connection: its saved copy
+    if (tab.trip && isWebUrl(tab.url) && !net.isOnline()) {
+      const copy = this.options.savedCopy(tab.url);
+      if (copy) {
+        tab.url = copy.fileUrl;
+        tab.history = null;
+      }
+    }
     const kind = this.viewKindFor(tab.url);
     const offline = kind !== "web";
     tab.viewKind = kind;
@@ -268,6 +281,8 @@ class TabManager {
     });
     wc.on("did-stop-loading", () => {
       tab.loading = false;
+      // a page without a title never sends one: don't leave the previous page's name on it
+      if (!tab.error && isWebUrl(wc.getURL())) tab.title = wc.getTitle() || tab.title;
       changed();
     });
     wc.on("page-title-updated", (_event, title) => {
@@ -281,7 +296,8 @@ class TabManager {
       tab.favicon = this.military || tab.private ? null : favicons.find((f) => /^(https?|data):/i.test(f)) ?? null;
       changed();
     });
-    wc.on("did-navigate", (_event, url) => {
+    wc.on("did-navigate", (_event, url, status) => {
+      tab.status = status;
       // keep the icon when the page reloads itself on the same site (chromium doesn't resend an unchanged icon)
       if (originOf(url) !== originOf(tab.url)) tab.favicon = null;
       tab.url = url;
@@ -308,6 +324,12 @@ class TabManager {
     // the page couldn't load: the window shows a proper error screen (the address stays the real one)
     wc.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
       if (!isMainFrame || code === -3) return; // -3 = aborted (stopped, or replaced by another navigation)
+      // a trip's website can't be reached: show its saved copy (the bar above it says so)
+      const copy = tab.trip && UNREACHABLE.has(code) ? this.options.savedCopy(url || tab.url) : null;
+      if (copy) {
+        setImmediate(() => this.tabs.includes(tab) && this.navigateTab(tab, copy.fileUrl));
+        return;
+      }
       tab.error = { code, description, url };
       tab.url = url || tab.url;
       try {
@@ -426,6 +448,42 @@ class TabManager {
       this.push();
     }
     this.scheduleSave();
+  }
+
+  /** one of fjord ranger's own pages: the tab that already shows it, or a new one next to the active tab */
+  showPage(url) {
+    const plain = (u) => u.replace(/^(fjord:\/\/[a-z]+)\/(?=$|[?#])/i, "$1");
+    const open = this.tabs.find((t) => !t.private && plain(t.url) === plain(url));
+    if (open) this.activate(open.id);
+    else this.create({ url, afterId: this.activeId });
+  }
+
+  /**
+   * a trip's saved pages as tabs next to the one that asks: the websites when there's a connection,
+   * the saved copies when there isn't. nothing loads until a tab is looked at, and what's open
+   * already isn't opened twice. pages: [{ item, live }], map: a fjord://maps address or null
+   */
+  openTrip(from, packId, pages, map) {
+    const plain = (u) => (isWebUrl(u) ? this.options.pageKey(u) : u.replace(/^(fjord:\/\/[a-z]+)\/(?=$|[?#])/i, "$1"));
+    const has = (...urls) => this.tabs.some((t) => t.private === from.private && urls.some((u) => u && plain(t.url) === plain(u)));
+    let after = from.id;
+    let opened = 0;
+    let already = 0;
+    const add = (url, title) => {
+      const tab = this.create({ url, title, private: from.private, activate: false, lazy: true, afterId: after, trip: packId });
+      if (tab) {
+        after = tab.id;
+        opened++;
+      }
+    };
+    if (map) has(map) ? already++ : add(map, "maps");
+    let left = 0;
+    for (const { item, live } of pages) {
+      if (has(item.fileUrl, live)) already++;
+      else if (opened >= MAX_TRIP_TABS) left++;
+      else add(live || item.fileUrl, item.title);
+    }
+    return { opened, already, left };
   }
 
   /** ctrl+shift+t */
@@ -661,6 +719,7 @@ class TabManager {
       const short = selection.length > 32 ? `${selection.slice(0, 30)}…` : selection;
       groups.push([
         { label: "copy", click: () => wc.copy() },
+        ...(this.options.passageMenu?.(tab, selection) ?? []),
         { label: `search the web for “${short.replace(/\s+/g, " ")}”`, click: () => this.options.onSearch(selection, tab) },
       ]);
     }
@@ -675,7 +734,7 @@ class TabManager {
       ]);
       if (!fjord) {
         groups.push([
-          ...(isWebUrl(wc.getURL()) ? [{ label: "save page offline", click: () => this.options.onSaveOffline(tab) }] : []),
+          ...(isWebUrl(wc.getURL()) && !tab.private && !this.military ? [{ label: "save page offline", click: () => this.options.onSaveOffline(tab) }] : []),
           { label: "print…", click: () => wc.print() },
           { label: "copy page address", click: () => clipboard.writeText(wc.getURL()) },
         ]);
@@ -863,6 +922,8 @@ class TabManager {
           error: t.error,
           crashed: t.crashed,
           offline: this.options.describeOffline(t.url),
+          // the id of its saved copy, if the library has one (private tabs aren't compared)
+          saved: t.private || this.military || !isWebUrl(t.url) ? null : this.options.savedCopy(t.url)?.id ?? null,
           security: securityOf(t.url, t.error, t.mixed),
           pinned: t.pinned,
           audible: t.audible,
@@ -893,7 +954,7 @@ class TabManager {
     const active = Math.max(0, kept.findIndex((t) => t.id === this.activeId));
     try {
       store.writeData(this.dataKey, "tabs", {
-        tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}), ...historyToSave(t) })),
+        tabs: kept.map((t) => ({ url: t.url, title: t.title, ...(t.pinned ? { pinned: true } : {}), ...(t.trip ? { trip: t.trip } : {}), ...historyToSave(t) })),
         active,
       });
     } catch (error) {

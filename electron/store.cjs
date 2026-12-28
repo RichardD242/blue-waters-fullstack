@@ -60,6 +60,7 @@ const DEFAULT_APP = {
   importOffered: false,
   downloadFolder: null, // null = the system's downloads folder
   askDownload: false, // ask where to save every file
+  readingSize: 1, // the reading view's text size, a step from 0 to 4
 };
 
 let appState = null;
@@ -98,6 +99,7 @@ function publicApp() {
     importOffered: Boolean(s.importOffered),
     downloadFolder: s.downloadFolder || null,
     askDownload: Boolean(s.askDownload),
+    readingSize: s.readingSize,
   };
 }
 
@@ -110,6 +112,7 @@ function setAppFields(patch) {
   if ("dark" in patch && typeof patch.dark === "boolean") next.dark = patch.dark;
   if ("importOffered" in patch) next.importOffered = Boolean(patch.importOffered);
   if ("askDownload" in patch) next.askDownload = Boolean(patch.askDownload);
+  if (Number.isInteger(patch.readingSize) && patch.readingSize >= 0 && patch.readingSize <= 4) next.readingSize = patch.readingSize;
   // the folder itself is only set through the folder dialog (main process), or reset here
   if ("downloadFolder" in patch && patch.downloadFolder === null) next.downloadFolder = null;
   return updateApp(next);

@@ -62,6 +62,9 @@ if (window.location.protocol === "fjord:") {
       route: (id) => ipcRenderer.invoke("library:route", String(id)),
       search: (query) => ipcRenderer.invoke("library:search", String(query)),
       refresh: (id) => ipcRenderer.invoke("library:refresh", String(id)),
+      article: (id) => ipcRenderer.invoke("library:article", String(id)),
+      articleImage: (id, address) => ipcRenderer.invoke("library:article-image", String(id), String(address)),
+      highlight: (id, quote) => ipcRenderer.invoke("library:highlight", String(id), String(quote).slice(0, 20_000)),
       onChanged: on("data:changed"),
     },
     maps: {
@@ -87,7 +90,20 @@ if (window.location.protocol === "fjord:") {
       exportFile: (id) => ipcRenderer.invoke("packs:export", String(id)),
       importFile: () => ipcRenderer.invoke("packs:import"),
       createSample: () => ipcRenderer.invoke("packs:sample"),
+      removeSample: (id) => ipcRenderer.invoke("packs:remove-sample", String(id)),
+      dropMissing: (id) => ipcRenderer.invoke("packs:drop-missing", String(id)),
+      openTrip: (id) => ipcRenderer.invoke("packs:open-trip", String(id)),
       onChanged: on("data:changed"),
+    },
+    // saving open tabs into a trip pack (never in a private tab or private mode)
+    capture: {
+      tabs: () => ipcRenderer.invoke("capture:tabs"),
+      status: () => ipcRenderer.invoke("capture:status").catch(() => null),
+      start: (packId, tabIds) => ipcRenderer.invoke("capture:start", String(packId), Array.isArray(tabIds) ? tabIds.map(String) : []),
+      retry: () => ipcRenderer.invoke("capture:retry"),
+      cancel: () => ipcRenderer.invoke("capture:cancel"),
+      dismiss: () => ipcRenderer.invoke("capture:dismiss"),
+      onChanged: on("capture:changed"),
     },
     downloads: {
       get: () => ipcRenderer.invoke("downloads:get"),

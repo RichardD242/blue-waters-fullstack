@@ -25,6 +25,7 @@ const backup = require("./backup.cjs");
 const maps = require("./maps.cjs");
 const coverage = require("./coverage.cjs");
 const atlas = require("./atlas.cjs");
+const capture = require("./capture.cjs");
 const store = require("./store.cjs");
 const { registerFjordScheme, serveFjordOn, isFjordUrl } = require("./protocol.cjs");
 const { TabManager, HOME, PARTITIONS } = require("./tabs.cjs");
@@ -226,6 +227,8 @@ function syncTabs() {
   }
   // fjord atlas works only in offroad mode: leaving it stops a map that's being made
   if (state.mode !== "offroad" && atlas.busy()) atlas.cancel("stopped because offroad mode was turned off");
+  // pages being saved belong to the environment that was left
+  if (wanted !== previous) capture.cancel();
   const locked = store.isLocked(state);
   tabs.setVisible(uiScreen === "browser" && !locked && Boolean(wanted));
   if (locked !== lastLocked) {
@@ -250,6 +253,7 @@ function onShortcut(event, input) {
     event.preventDefault();
     fn();
   };
+  if (mod && !input.shift && !input.alt && key === "s") return act(() => (win?.webContents.focus(), win?.webContents.send("ui:save-menu")));
   if (mod && !input.shift && key === "t") return act(() => (tabs.create({ url: HOME }), focusAddressBar()));
   if (mod && input.shift && key === "t") return act(() => tabs.reopenClosed());
   if (mod && key === "w") return act(() => tabs.close(tabs.activeId));
@@ -297,7 +301,7 @@ function createWindow() {
     // a tab showing a saved copy says so (title, original source, saved date)
     describeOffline: (url) => {
       const item = library.itemForUrl(url);
-      return item ? { title: item.title, sourceUrl: item.sourceUrl, savedAt: item.savedAt, kind: item.kind } : null;
+      return item ? { id: item.id, title: item.title, sourceUrl: item.sourceUrl, savedAt: item.savedAt, kind: item.kind } : null;
     },
     // a history file that can't be written right now never interrupts browsing
     onVisit: (tab, url) => {
@@ -325,9 +329,35 @@ function createWindow() {
       }
       tabs?.create({ url: target.url, private: tab.private, afterId: tab.id });
     },
+    savedCopy: library.savedCopy,
+    pageKey: library.pageKey,
+    // right click on marked text: keep it as a note, with where it's from
+    passageMenu: (tab, text) => {
+      const from = passageSource(tab);
+      if (!from) return [];
+      const keep = (pack) => {
+        const note = library.createHighlight({ quote: text, ...from });
+        if (!note) return;
+        if (pack) packs.addItems(pack.id, [note.id]);
+        win?.webContents.send("ui:notice", {
+          id: tab.id,
+          text: pack ? `passage kept in ${pack.name}` : "passage kept in the offline library",
+          label: pack ? "open trip pack" : "open the note",
+          url: pack ? `fjord://packs/${pack.id}` : `fjord://offline/${note.id}`,
+        });
+      };
+      const list = packs.names().slice(0, 8);
+      if (list.length === 0) return [{ label: "keep passage as a note", click: () => keep(null) }];
+      return [
+        {
+          label: "keep passage",
+          submenu: [{ label: "in the library", click: () => keep(null) }, { type: "separator" }, ...list.map((p) => ({ label: `in ${p.name.replace(/&/g, "&&")}`, click: () => keep(p) }))],
+        },
+      ];
+    },
     onSaveOffline: async (tab) => {
       const wc = tab.view?.webContents;
-      if (!wc) return;
+      if (!wc || tab.private || tabs?.dataKey === "military") return;
       win?.webContents.send("ui:saving", { id: tab.id });
       const result = await library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
       win?.webContents.send("ui:saved", { id: tab.id, ok: result.ok, error: result.ok ? "" : result.error });
@@ -435,6 +465,7 @@ listen("ui:screen", ["ui"], (_event, screen) => {
 });
 
 handle("tabs:get", ["ui"], () => tabs?.state());
+listen("tabs:show-page", ["ui"], (_event, url) => isFjordUrl(url) && tabs?.showPage(String(url)));
 listen("tabs:create", ["ui"], (_event, options) => {
   tabs?.create({ url: HOME, private: Boolean(options?.private) });
   focusAddressBar();
@@ -460,11 +491,18 @@ listen("find:query", ["ui"], (_event, text, options) =>
   tabs?.findInActive(String(text ?? ""), { forward: options?.forward !== false, next: Boolean(options?.next) }),
 );
 listen("find:stop", ["ui"], () => tabs?.stopFind());
-handle("tabs:save-offline", ["ui"], async (_event, _kind, packId) => {
-  const wc = tabs?.active?.view?.webContents;
-  const result = await library.savePage(wc).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
-  if (result.ok && typeof packId === "string") packs.addItems(packId, [result.item.id]);
-  return result;
+// the page in the active tab. pack: an id, "new" for a new trip pack, or null for the library only.
+// into a pack, a copy that's already here is used as it is
+handle("tabs:save-offline", ["ui"], async (_event, _kind, target) => {
+  const tab = tabs?.active;
+  if (!tab || tab.private || tabs.dataKey === "military") return { ok: false, error: "private pages are never saved" };
+  const known = target ? library.savedCopy(tab.url) : null;
+  const result = known ? { ok: true, item: known, reused: true } : await library.savePage(tab.view?.webContents).catch(() => ({ ok: false, error: "the page couldn't be saved" }));
+  if (!result.ok || !target) return result;
+  const pack = target === "new" ? packs.create({ name: "new trip" }) : packs.get(String(target));
+  if (!pack) return { ok: false, error: "saved to the library, but this trip pack doesn't exist anymore" };
+  packs.addItems(pack.id, [result.item.id]);
+  return { ...result, pack: { id: pack.id, name: pack.name } };
 });
 
 // suggestion overlay: shown by the window, clicked in the overlay
@@ -573,12 +611,69 @@ handle("local:search", ["fjord"], (_event, _kind, query) => hybrid.searchLocal(S
 handle("search-settings:get", ["fjord"], () => searchSettings.publicSettings());
 handle("search-settings:set", ["fjord"], (_event, _kind, patch) => searchSettings.write(patch && typeof patch === "object" ? patch : {}));
 
+// ---------- keeping passages ----------
+
+/** where marked text in this tab comes from, or null when it can't be kept (private, other pages) */
+function passageSource(tab) {
+  if (tab.private || tabs?.dataKey === "military") return null;
+  if (isWebUrl(tab.url)) return { sourceTitle: tab.title, sourceUrl: tab.url };
+  const reading = tab.url.match(/^fjord:\/\/offline\/([0-9a-f-]{36})$/i)?.[1];
+  const item = reading ? library.get(reading) : library.itemForUrl(tab.url);
+  if (!item || item.kind === "note") return null;
+  return { sourceTitle: item.title, sourceUrl: item.sourceUrl, fromItem: item.id };
+}
+
+// ---------- saving open tabs into a trip pack ----------
+
+const captureDeps = () => ({
+  library,
+  packs,
+  tabs: () => tabs?.tabs ?? [],
+  partition: PARTITIONS[dataKey()],
+});
+capture.setOnChange((job) => {
+  for (const tab of tabs?.tabs ?? []) {
+    const wc = tab.view?.webContents;
+    if (!tab.private && wc && !wc.isDestroyed() && isFjordUrl(wc.getURL())) wc.send("capture:changed", job);
+  }
+});
+const captureHandle = (channel, fn) =>
+  handle(channel, ["fjord"], (event, kind, ...args) => {
+    if (noTraces(event, kind) || locked()) throw new Error("refused");
+    return fn(event, ...args);
+  });
+// the open websites someone can choose from: this environment's, never private ones, each address once
+handle("capture:tabs", ["fjord"], (event, kind) => {
+  if (noTraces(event, kind)) return { private: true, tabs: [] };
+  const seen = new Set();
+  const list = [];
+  for (const tab of tabs?.tabs ?? []) {
+    if (tab.private || !isWebUrl(tab.url)) continue;
+    const key = library.pageKey(tab.url);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const copy = library.savedCopy(tab.url);
+    list.push({ id: tab.id, url: tab.url, title: tab.title || tab.url, saved: copy ? { id: copy.id, savedAt: copy.updatedAt ?? copy.savedAt } : null, problem: tab.error ? "this page didn't load" : "" });
+  }
+  return { private: false, tabs: list };
+});
+captureHandle("capture:status", () => capture.status());
+captureHandle("capture:start", (_event, packId, tabIds) => {
+  const chosen = new Set(Array.isArray(tabIds) ? tabIds.map(String) : []);
+  const pages = (tabs?.tabs ?? []).filter((t) => chosen.has(t.id) && !t.private && isWebUrl(t.url)).map((t) => ({ tabId: t.id, url: t.url, title: t.title }));
+  return capture.start({ packId: String(packId), pages }, captureDeps());
+});
+captureHandle("capture:retry", () => capture.retry(captureDeps()));
+captureHandle("capture:cancel", () => capture.cancel());
+captureHandle("capture:dismiss", () => capture.dismiss());
+
 // ---------- the offline library ----------
 
 library.setOnChange((item, removed) => {
   if (removed && item) packs.forgetItem(item.id);
   hybrid.reindexLibrary();
   broadcastData("library");
+  tabs?.push(); // the save button shows whether a tab's page is saved
 });
 library.setOnReplaced((oldId, newId) => packs.replaceItem(oldId, newId));
 packs.setOnChange(() => {
@@ -603,32 +698,17 @@ handle("library:refresh", ["fjord"], async (_event, _kind, id) => {
   if (!item || !isWebUrl(item.sourceUrl)) return { ok: false, error: "this item has no web address to update from" };
   if (!net.isOnline()) return { ok: false, error: "you're offline" };
   if (item.kind === "pdf") return library.savePdf(item.sourceUrl, session.fromPartition(PARTITIONS[dataKey()] ?? PARTITIONS.bluewaters), item.title);
-  const hidden = new BrowserWindow({
-    show: false,
-    webPreferences: { partition: PARTITIONS[dataKey()] ?? PARTITIONS.bluewaters, sandbox: true, contextIsolation: true, nodeIntegration: false },
-  });
-  // the hidden page can't open windows, play sound or leave the web, and gets a minute at most
-  hidden.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  hidden.webContents.setAudioMuted(true);
-  hidden.webContents.on("will-navigate", (event) => {
-    if (!isWebUrl(event.url)) event.preventDefault();
-  });
-  hidden.webContents.on("will-redirect", (event) => {
-    if (!isWebUrl(event.url)) event.preventDefault();
-  });
-  let timer;
+  let page;
   try {
-    await Promise.race([
-      hidden.loadURL(item.sourceUrl),
-      new Promise((_resolve, reject) => (timer = setTimeout(() => reject(new Error("timeout")), 60_000))),
-    ]);
-    await new Promise((r) => setTimeout(r, 1500)); // let late content settle
-    return await library.savePage(hidden.webContents);
+    page = await capture.loadHidden(item.sourceUrl, PARTITIONS[dataKey()] ?? PARTITIONS.bluewaters);
   } catch {
     return { ok: false, error: "the page couldn't be loaded" };
+  }
+  try {
+    if (page.status >= 400) return { ok: false, error: `the website answered with an error (${page.status}), your copy wasn't changed` };
+    return await library.savePage(page.contents, { address: item.sourceUrl });
   } finally {
-    clearTimeout(timer);
-    hidden.destroy();
+    page.close();
   }
 });
 
@@ -696,10 +776,12 @@ handle("atlas:gate", ["fjord"], (event) => ({ reason: atlasGate(event) }));
 handle("atlas:enter-offroad", ["fjord"], (event) => {
   const reason = atlasGate(event);
   if (reason !== "mode") return false;
+  const { search } = new URL(event.senderFrame.url);
   store.setAppFields({ mode: "offroad" });
   syncTabs();
   broadcastApp();
-  tabs?.create({ url: "fjord://atlas" });
+  // the trip pack and route it was opened for come along
+  tabs?.create({ url: `fjord://atlas${search}` });
   return true;
 });
 // a private tab in offroad mode: offer atlas in a normal tab instead
@@ -723,7 +805,18 @@ handle("library:get", ["fjord"], (_event, _kind, id) => library.get(String(id)))
 handle("library:open", ["ui", "fjord"], (event, kind, id) => openLibraryItem(event, kind, id));
 handle("library:update", ["fjord"], (_event, _kind, id, patch) => library.update(String(id), patch ?? {}));
 handle("library:remove", ["fjord"], (_event, _kind, id) => library.remove(String(id)));
-handle("library:note", ["fjord"], (_event, _kind, note) => library.createNote(note ?? {}));
+handle("library:note", ["fjord"], (_event, _kind, note) => library.createNote({ title: note?.title, body: note?.body }));
+// the reading view: the words of a saved page (never run, never shown as html) and its own pictures
+handle("library:article", ["fjord"], (_event, _kind, id) => library.article(String(id)));
+handle("library:article-image", ["fjord"], async (_event, _kind, id, address) => {
+  const image = await library.articleImage(String(id), address);
+  return image && { type: image.type, bytes: new Uint8Array(image.bytes) };
+});
+handle("library:highlight", ["fjord"], (event, kind, id, quote) => {
+  if (noTraces(event, kind)) return null;
+  const item = library.get(String(id));
+  return item ? library.createHighlight({ quote, sourceTitle: item.title, sourceUrl: item.sourceUrl, fromItem: item.id }) : null;
+});
 handle("library:import", ["fjord"], async () => {
   const picked = await dialog.showOpenDialog(win, {
     title: "add files to the library",
@@ -742,7 +835,8 @@ handle("library:route", ["fjord"], (_event, _kind, id) => {
 
 // ---------- trip packs ----------
 
-handle("packs:list", ["ui", "fjord"], () => packs.list());
+handle("packs:list", ["fjord"], () => packs.list());
+handle("packs:names", ["ui"], () => packs.names());
 handle("packs:get", ["fjord"], (_event, _kind, id) => packs.get(String(id)));
 handle("packs:create", ["fjord"], (_event, _kind, info) => packs.create(info ?? {}));
 handle("packs:update", ["fjord"], (_event, _kind, id, patch) => packs.update(String(id), patch ?? {}));
@@ -752,6 +846,16 @@ handle("packs:add-items", ["fjord"], (_event, _kind, id, itemIds) => packs.addIt
 handle("packs:remove-item", ["fjord"], (_event, _kind, id, itemId) => packs.removeItem(String(id), String(itemId)));
 handle("packs:checklist", ["fjord"], (_event, _kind, id, checklist) => packs.setChecklist(String(id), checklist));
 handle("packs:sample", ["fjord"], () => packs.createSample());
+handle("packs:remove-sample", ["fjord"], (_event, _kind, id) => packs.removeSample(String(id)));
+handle("packs:drop-missing", ["fjord"], (_event, _kind, id) => packs.dropMissing(String(id)));
+// resume a trip: its pages (and map) as tabs next to this one, in the environment that's open
+handle("packs:open-trip", ["fjord"], (event, _kind, id) => {
+  const from = tabs?.tabFor(event.sender);
+  const online = net.isOnline();
+  const trip = packs.tripPages(String(id), online);
+  if (!from || !trip) return null;
+  return { ...tabs.openTrip(from, String(id), trip.pages, trip.map), unusable: trip.unusable, online };
+});
 handle("packs:add-files", ["fjord"], async (_event, _kind, id) => {
   const picked = await dialog.showOpenDialog(win, {
     title: "add files to this pack",

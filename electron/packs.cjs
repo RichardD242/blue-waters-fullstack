@@ -17,6 +17,7 @@ const { randomUUID } = crypto;
 const library = require("./library.cjs");
 const coverage = require("./coverage.cjs");
 const maps = require("./maps.cjs");
+const samplePage = require("./sample-page.cjs");
 const { writeFileAtomic } = require("./atomic-file.cjs");
 
 const VERSION = 1;
@@ -59,6 +60,8 @@ const KINDS = ["page", "pdf", "document", "note", "route", "map", "image"];
 function resourceProblem(item) {
   if (!KINDS.includes(item.kind)) return "this kind of file isn't supported";
   if (item.kind !== "note" && !(item.size > 0)) return "the file is empty";
+  const broken = library.problem(item.id); // the file itself: whole, cut off, damaged
+  if (broken) return broken;
   if (item.meta?.error) return item.meta.error;
   if (item.kind === "route" && (!(item.meta?.points > 0) || !validBounds(item.meta?.bounds))) return "this file has no usable track or route";
   if (item.kind === "map" && !validBounds(item.meta?.bounds)) return "this map has no area information, so it can't be shown";
@@ -101,6 +104,73 @@ function routeCoverage(items) {
         unsupported: Boolean((best ?? result.maps[0])?.unsupported),
       };
     });
+}
+
+const STALE_DAYS = 30;
+const daysAgo = (iso) => Math.floor((Date.now() - Date.parse(iso)) / 86_400_000);
+const canDownload = (item) => (item.kind === "page" || item.kind === "pdf") && /^https?:\/\//i.test(item.sourceUrl ?? "");
+
+/**
+ * the look over a pack before leaving: every resource as it really is on this computer, and for
+ * everything that isn't right the one thing that would fix it.
+ *   state: "ok" | "checking" | "attention" (not usable offline yet) | "hint" (works, worth a look)
+ *   fix:   refresh (save it again from the web) | add-item (a map that's already here) |
+ *          add-region | atlas | add-files | open | drop-missing
+ */
+function reviewOf(pack, items, routes) {
+  const rows = [];
+  const add = (item, state, text, fix = null) => rows.push({ itemId: item.id, title: item.title, kind: item.kind, state, text, fix });
+  for (const item of items) {
+    if (item.kind === "route" && item.available) continue; // below, with the maps
+    const problem = item.available ? resourceProblem(item) : "the file is missing";
+    if (problem) {
+      add(item, "attention", problem, canDownload(item) ? { type: "refresh" } : { type: "add-files" });
+      continue;
+    }
+    if (item.kind === "map") {
+      const u = coverage.usable(item);
+      if (!u.ok && routes.length) add(item, "attention", u.reason);
+      else add(item, "ok", "opens offline");
+      continue;
+    }
+    if (item.kind === "page" && library.textLength(item.id) < 40) {
+      add(item, "hint", "hardly any text was saved with this page. open it and see if everything you need is there", { type: "open" });
+      continue;
+    }
+    const age = daysAgo(item.updatedAt ?? item.savedAt);
+    if (canDownload(item) && age >= STALE_DAYS) add(item, "hint", `saved ${age} days ago. times and prices may have changed`, { type: "refresh" });
+    else add(item, "ok", "opens offline");
+  }
+  for (const r of routes) {
+    const route = items.find((i) => i.id === r.id);
+    if (!route?.available) continue; // already listed as missing
+    if (r.state === "ready") add(route, "ok", "the whole route is on an offline map");
+    else if (r.state === "checking") add(route, "checking", "checking the map along the route");
+    else if (r.state === "invalid") add(route, "attention", r.reason, { type: "add-files" });
+    else {
+      const text = r.state === "partial" ? `only ${percent(r.covered)} of the route is on an offline map` : "there's no offline map for this route in the pack";
+      // a map that's already on this computer comes first, then an offered region, then making one
+      const here = mapFor(route, pack.items);
+      const fix = here ? { type: "add-item", itemId: here.id, label: here.title } : r.regionId ? { type: "add-region", regionId: r.regionId, label: r.regionName } : { type: "atlas" };
+      add(route, "attention", text, fix);
+    }
+  }
+  const gone = pack.items.length - items.length;
+  if (gone > 0) rows.push({ itemId: null, title: gone === 1 ? "1 entry" : `${gone} entries`, kind: null, state: "attention", text: "no longer in the library", fix: { type: "drop-missing" } });
+  const rank = { attention: 0, checking: 1, hint: 2, ok: 3 };
+  return rows.sort((a, b) => rank[a.state] - rank[b.state]);
+}
+
+/** a map in the library, not in the pack, whose tiles really have all of this route */
+function mapFor(route, inPack) {
+  const maps = library
+    .list()
+    .filter((m) => m.kind === "map" && !inPack.includes(m.id) && coverage.usable(m).ok && contains(m.meta.bounds, route.meta.bounds))
+    .slice(0, 6);
+  return maps.find((m) => {
+    const result = coverage.peek(route, [m]);
+    return result && !result.error && result.covered >= 1;
+  });
 }
 
 const percent = (x) => `${Math.max(1, Math.min(99, Math.floor(x * 100)))}%`;
@@ -151,12 +221,16 @@ function withDetails(pack) {
     missing: absent,
     routes,
     issues,
+    review: reviewOf(pack, items, routes),
   };
 }
 
 function list() {
   return load().map(withDetails);
 }
+
+/** for menus: no need to look at every file */
+const names = () => load().map((p) => ({ id: p.id, name: p.name, items: [...p.items] }));
 
 function get(id) {
   const pack = find(id);
@@ -199,6 +273,35 @@ function duplicate(id) {
   packs.unshift(copy);
   save();
   return withDetails(copy);
+}
+
+/** takes entries out whose library item doesn't exist any more */
+function dropMissing(id) {
+  const pack = find(id);
+  if (!pack) return null;
+  pack.items = pack.items.filter((i) => library.get(i));
+  pack.updatedAt = now();
+  save();
+  return withDetails(pack);
+}
+
+/** what "open trip" opens: the pack's readable pages and pdfs, with the live address where it makes sense */
+function tripPages(id, online) {
+  const pack = find(id);
+  if (!pack) return null;
+  const items = pack.items.map((i) => library.get(i)).filter(Boolean);
+  const pages = items
+    .filter((i) => i.kind === "page" || i.kind === "pdf")
+    .map((item) => {
+      const web = /^https?:\/\//i.test(item.sourceUrl ?? "") ? item.sourceUrl : null;
+      const works = item.available && !resourceProblem(item);
+      // pdfs don't change like pages do: always the copy, when it's fine
+      const live = web && online && (item.kind === "page" || !works) ? web : null;
+      return works || live ? { item, live } : null;
+    })
+    .filter(Boolean);
+  const map = items.some((i) => (i.kind === "map" || i.kind === "route") && i.available) ? `fjord://maps?pack=${pack.id}` : null;
+  return { pages, map, unusable: items.filter((i) => i.kind === "page" || i.kind === "pdf").length - pages.length };
 }
 
 /** deleting a pack keeps its resources in the library */
@@ -311,6 +414,8 @@ async function exportTo(id, target) {
       ...(item.meta?.regionId ? { regionId: item.meta.regionId } : {}),
       ...(item.meta?.atlas ? { atlas: atlasProvenance(item.meta.atlas), license: String(item.meta.license ?? "").slice(0, 400) } : {}),
       body: item.kind === "note" ? item.body ?? "" : undefined,
+      // a kept passage: older versions show the note's text, which has it too
+      ...(item.kind === "note" && item.meta?.quote ? { quote: item.meta.quote, from: item.meta.fromItem ?? null } : {}),
     });
   }
   const head = {
@@ -391,11 +496,12 @@ async function importFrom(source) {
   // each file goes through the normal library import (allowed types, size limit, own file names)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fjordpack-"));
   const idMap = new Map();
+  const notes = [];
   try {
     for (const r of resources) {
       if (r.kind === "note") {
-        const note = library.createNote({ title: String(r.title ?? "note"), body: String(r.body ?? "") });
-        idMap.set(r.ref, note.id);
+        notes.push(r);
+        idMap.set(r.ref, null); // keeps its place; made below, once the page it's from has its new id
         continue;
       }
       const ext = String(r.fileType ?? "").toLowerCase();
@@ -426,6 +532,16 @@ async function importFrom(source) {
       }
       const item = ext === "mhtml" ? await importPage(temp, r) : await library.addFile(temp, { title: r.title, sourceUrl: r.sourceUrl, savedAt: r.savedAt });
       if (item) idMap.set(r.ref, item.id);
+    }
+    for (const r of notes) {
+      const note = library.createNote({
+        title: String(r.title ?? "note"),
+        body: String(r.body ?? ""),
+        sourceUrl: String(r.sourceUrl ?? ""),
+        quote: typeof r.quote === "string" ? r.quote : "",
+        fromItem: idMap.get(r.from) ?? null,
+      });
+      idMap.set(r.ref, note.id);
     }
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -467,22 +583,33 @@ ${points.map(([lat, lon]) => `    <trkpt lat="${lat.toFixed(5)}" lon="${lon.toFi
 }
 
 async function createSample() {
+  const there = load().find((p) => p.sample);
+  if (there) return withDetails(there);
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fjord-sample-"));
   try {
     const gpxFile = path.join(tmp, "sample-loop.gpx");
     fs.writeFileSync(gpxFile, sampleGpx());
-    const route = await library.addFile(gpxFile, { title: "demo loop, innsbruck (not a real trail)" });
+    // the sample is there once: its parts are used again when only the pack was deleted
+    const kept = (kind) => library.list().find((i) => i.kind === kind && i.meta?.sample && i.available);
+    const mark = (item) => item && library.setMeta(item.id, { sample: true });
+    const route = kept("route") ?? mark(await library.addFile(gpxFile, { title: "demo loop, innsbruck (not a real trail)" }));
+    const pageFile = path.join(tmp, "sample-page.mhtml");
+    fs.writeFileSync(pageFile, samplePage.samplePage());
+    const page = kept("page") ?? mark(await library.addSnapshot(pageFile, { title: samplePage.TITLE }));
     // the real offline map of innsbruck that ships with fjord ranger (verified before it is added)
     const map = await maps.install("innsbruck");
-    const note = library.createNote({
-      title: "about this sample",
-      body: "this is a sample trip pack. it shows how a pack keeps a map, a route, saved pages, documents, notes and a checklist together for use without internet. the map is real (openstreetmap data of innsbruck). the route is a made-up demo line, not a trail and not a recommendation. delete the pack whenever you like; its resources stay in your library until you delete them there.",
-    });
+    const note =
+      kept("note") ??
+      library.createNote({
+        title: "about this sample",
+        body: "this is a sample trip pack. it shows how a pack keeps a map, a route, saved pages, documents, notes and a checklist together for use without internet. the map is real (openstreetmap data of innsbruck). the route is a made-up demo line, not a trail and not a recommendation, and the saved page was written for this sample. delete the sample whenever you like; the map stays in your library.",
+        sample: true,
+      });
     const pack = create({ name: "sample: innsbruck" });
     const stored = find(pack.id);
     stored.sample = true;
-    stored.notes = "add your own saved pages, pdfs and routes to see what the pack looks like with real resources.";
-    stored.items = [map.ok ? map.item.id : null, route?.id, note.id].filter(Boolean);
+    stored.notes = "try it: turn off your wi-fi and press open trip. everything here still works.";
+    stored.items = [map.ok ? map.item.id : null, route?.id, page?.id, note.id].filter(Boolean);
     save();
     // nothing is ticked off for you: the pack itself says whether the map really covers the route
     return setChecklist(pack.id, [
@@ -493,6 +620,16 @@ async function createSample() {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** the sample pack goes, with the parts made for it that no other pack uses. the map is a real one and stays */
+async function removeSample(id) {
+  const pack = find(id);
+  if (!pack?.sample) return false;
+  const made = pack.items.filter((i) => library.get(i)?.meta?.sample && !load().some((p) => p.id !== id && p.items.includes(i)));
+  remove(id);
+  for (const item of made) await library.remove(item);
+  return true;
 }
 
 /** documents for the search index */
@@ -513,11 +650,15 @@ function clearAll() {
 
 module.exports = {
   list,
+  names,
   get,
   create,
   update,
   duplicate,
   remove,
+  removeSample,
+  dropMissing,
+  tripPages,
   addItems,
   removeItem,
   setChecklist,

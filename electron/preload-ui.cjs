@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld("electron", {
     onFind: on("ui:find"),
     onSaving: on("ui:saving"),
     onSaved: on("ui:saved"),
+    onNotice: on("ui:notice"),
+    onSaveMenu: on("ui:save-menu"),
   },
   find: {
     query: (text, options) => ipcRenderer.send("find:query", String(text), options ?? {}),
@@ -35,6 +37,7 @@ contextBridge.exposeInMainWorld("electron", {
   },
   tabs: {
     get: () => ipcRenderer.invoke("tabs:get"),
+    showPage: (url) => ipcRenderer.send("tabs:show-page", String(url)),
     create: (options) => ipcRenderer.send("tabs:create", options ?? {}),
     close: (id) => ipcRenderer.send("tabs:close", String(id)),
     activate: (id) => ipcRenderer.send("tabs:activate", String(id)),
@@ -80,7 +83,7 @@ contextBridge.exposeInMainWorld("electron", {
     onChanged: on("data:changed"),
   },
   packs: {
-    list: () => ipcRenderer.invoke("packs:list"),
+    names: () => ipcRenderer.invoke("packs:names"),
     onChanged: on("data:changed"),
   },
   downloads: {
