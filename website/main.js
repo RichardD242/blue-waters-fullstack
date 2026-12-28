@@ -64,8 +64,22 @@
     );
   }
 
+  // where the panel starts, so that its height (style.css) can end inside the window.
+  // a scrollbar takes its space from the panel's edge: the text stays where it is
+  function place() {
+    if (panel.hidden) return;
+    panel.style.setProperty("--versions-top", panel.getBoundingClientRect().top + "px");
+    panel.style.paddingRight = "";
+    var edge = getComputedStyle(panel);
+    var bar = panel.offsetWidth - panel.clientWidth - parseFloat(edge.borderLeftWidth) - parseFloat(edge.borderRightWidth);
+    if (bar > 0) panel.style.paddingRight = Math.max(0, parseFloat(edge.paddingRight) - bar) + "px";
+  }
+  window.addEventListener("resize", place);
+
   function open() {
     panel.hidden = false;
+    place();
+    panel.scrollTop = 0;
     button.setAttribute("aria-expanded", "true");
     var first = panel.querySelector("a");
     if (first) first.focus();

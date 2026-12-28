@@ -208,6 +208,11 @@ body {
   left: 50%;
   z-index: 5;
   width: min(23rem, calc(100vw - 2 * var(--gutter)));
+  /* ends above the window's lower edge and scrolls inside; main.js measures where it starts */
+  max-height: calc(100vh - var(--versions-top, 50vh) - 1rem - env(safe-area-inset-bottom, 0px));
+  max-height: calc(100dvh - var(--versions-top, 50vh) - 1rem - env(safe-area-inset-bottom, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
   transform: translateX(-50%);
   padding: 0.5rem;
   border: 1px solid rgba(244, 246, 248, 0.16);
@@ -215,6 +220,28 @@ body {
   background: #161b22;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
   animation: appear 0.18s var(--ease) both;
+}
+
+/* a quiet scrollbar, as wide as the panel's own edge (main.js gives it that space) */
+.versions::-webkit-scrollbar {
+  width: 0.5rem;
+}
+
+.versions::-webkit-scrollbar-track {
+  margin: 0.75rem 0;
+}
+
+.versions::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgba(244, 246, 248, 0.28) content-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .versions {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(244, 246, 248, 0.28) transparent;
+  }
 }
 
 .versions-list {
