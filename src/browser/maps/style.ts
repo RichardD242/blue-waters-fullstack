@@ -118,6 +118,13 @@ export function vectorStyle(sourceUrl: string, attribution: string): StyleSpecif
   };
 }
 
+/** the same drawing for a second map laid over the first, from a zoom level on (no paper: that's already there) */
+export function detailLayers(source: string, fromZoom: number): LayerSpecification[] {
+  return tuned(layers(source, FJORD_FLAVOR, { lang: "de" }))
+    .filter((layer) => layer.type !== "background")
+    .map((layer) => ({ ...layer, id: `${source}-${layer.id}`, minzoom: Math.max(layer.minzoom ?? 0, fromZoom) }) as LayerSpecification);
+}
+
 export function rasterStyle(tilesUrl: string, bounds: number[], minzoom: number, maxzoom: number, attribution: string): StyleSpecification {
   return {
     version: 8,

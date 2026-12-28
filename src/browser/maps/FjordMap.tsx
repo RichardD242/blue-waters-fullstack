@@ -9,28 +9,14 @@ import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, LngLatBoundsLike, Map as MapLibreMap } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-import { PMTiles, Protocol, type Source } from "pmtiles";
+import { PMTiles, Protocol } from "pmtiles";
+import { LibrarySource } from "./librarySource.ts";
 import { appBase, blankStyle, GAP_COLOR, rasterStyle, ROUTE_COLOR, vectorStyle } from "./style.ts";
 import type { LibraryItem } from "../types.ts";
 
 maplibregl.setWorkerUrl(new URL(workerUrl, window.location.href).href);
 const protocol = new Protocol();
 maplibregl.addProtocol("pmtiles", protocol.tile);
-
-/** a map file read in ranges through the main process */
-class BridgeSource implements Source {
-  private readonly itemId: string;
-  constructor(itemId: string) {
-    this.itemId = itemId;
-  }
-  getKey() {
-    return `fjord-map-${this.itemId}`;
-  }
-  async getBytes(offset: number, length: number) {
-    const bytes: Uint8Array = await window.electron!.maps!.read(this.itemId, offset, length);
-    return { data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
-  }
-}
 
 type Meta = { format?: string; tileType?: string; bounds?: number[]; minzoom?: number; maxzoom?: number; attribution?: string; error?: string };
 
@@ -108,12 +94,12 @@ const FjordMap = forwardRef<FjordMapHandle, FjordMapProps>(function FjordMap({ m
     let style;
     let pmKey: string | null = null;
     if (map && !meta.error && meta.format === "pmtiles" && meta.tileType === "mvt") {
-      const source = new BridgeSource(map.id);
+      const source = new LibrarySource(map.id);
       pmKey = source.getKey();
       protocol.add(new PMTiles(source));
       style = vectorStyle(`pmtiles://${pmKey}`, meta.attribution ?? "");
     } else if (map && !meta.error && meta.format === "pmtiles") {
-      const source = new BridgeSource(map.id);
+      const source = new LibrarySource(map.id);
       pmKey = source.getKey();
       protocol.add(new PMTiles(source));
       style = rasterStyle(`pmtiles://${pmKey}/{z}/{x}/{y}`, meta.bounds ?? [-180, -85, 180, 85], meta.minzoom ?? 0, meta.maxzoom ?? 14, meta.attribution ?? "");
