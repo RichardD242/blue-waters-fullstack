@@ -24,7 +24,7 @@ export default function AboutPage() {
       </div>
       <div className="flex flex-col items-center gap-1 text-center">
         <p className="text-sm text-slate-600 dark:text-slate-300">made by richard daubner</p>
-        <p className="text-xs text-slate-400 dark:text-slate-500">Arcteryx of Browsers</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">Arcteryx of Browsers</p>
       </div>
     </main>
   );

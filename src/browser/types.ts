@@ -35,8 +35,10 @@ export interface TabState {
   zoom?: number;
   /** put to sleep to save memory: it reloads when shown */
   discarded?: boolean;
+  /** the id of this address's saved copy, if there is one */
+  saved?: string | null;
   /** the tab shows a saved offline copy */
-  offline?: { title: string; sourceUrl: string; savedAt: string; kind: string } | null;
+  offline?: { id: string; title: string; sourceUrl: string; savedAt: string; kind: string } | null;
 }
 
 /** an address bar / search box suggestion (built by the main process from local data) */
@@ -105,6 +107,21 @@ export interface RouteData {
   parts?: [number, number][][];
 }
 
+/** one line of the look over a pack before leaving */
+export interface ReviewRow {
+  itemId: string | null;
+  title: string;
+  kind: LibraryKind | null;
+  /** attention: not usable offline yet. hint: works, but worth a look */
+  state: "ok" | "checking" | "attention" | "hint";
+  text: string;
+  fix:
+    | { type: "refresh" | "atlas" | "add-files" | "open" | "drop-missing" }
+    | { type: "add-item"; itemId: string; label: string }
+    | { type: "add-region"; regionId: string; label: string }
+    | null;
+}
+
 export interface TripPack {
   id: string;
   name: string;
@@ -144,6 +161,27 @@ export interface TripPack {
   }[];
   /** why the pack isn't ready, in plain words */
   issues?: string[];
+  /** everything in the pack as it really is on this computer, what needs attention first */
+  review?: ReviewRow[];
+}
+
+/** an open website that can be saved into a trip pack */
+export interface OpenTab {
+  id: string;
+  url: string;
+  title: string;
+  /** already in the offline library: used as it is */
+  saved: { id: string; savedAt: string } | null;
+  problem: string;
+}
+
+/** several open tabs being saved into a trip pack, one after the other */
+export interface CaptureJob {
+  id: string;
+  packId: string;
+  packName: string;
+  state: "saving" | "done" | "cancelled";
+  pages: { url: string; title: string; state: "waiting" | "saving" | "saved" | "reused" | "failed" | "cancelled"; error: string; itemId: string | null }[];
 }
 
 export interface DownloadItem {

@@ -5,8 +5,8 @@ export function usePacks() {
   const bridge = window.electron?.packs;
   const [packs, setPacks] = useState<TripPack[] | null>(null);
   useEffect(() => {
-    if (!bridge) return;
-    const load = () => bridge.list().then(setPacks);
+    if (!bridge?.list) return;
+    const load = () => bridge.list!().then(setPacks);
     load();
     return bridge.onChanged((change) => (change.kind === "packs" || change.kind === "library") && load());
   }, [bridge]);

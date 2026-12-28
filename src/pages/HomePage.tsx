@@ -21,16 +21,22 @@ export default function HomePage({ settings = false }: { settings?: boolean }) {
   useTitle(settings ? "settings" : "new tab");
   const packs = usePacks();
 
-  // offroad: open a trip pack right from the home page
+  async function trySample() {
+    const pack = await window.electron?.packs?.createSample?.();
+    if (pack) go(`fjord://packs/${pack.id}`);
+  }
+
+  // trips are one click away in every environment; private pages stay empty
+  const recent = [...(packs ?? [])].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 3);
   const below =
-    mode === "offroad" ? (
+    mode !== "military" && !info.private && packs !== null ? (
       <div className="flex w-full max-w-3xl flex-col items-center gap-2" style={{ marginTop: "calc(2rem - var(--home-gap, 3.5rem))" }}>
-        {packs && packs.length > 0 ? (
+        {recent.length > 0 ? (
           <ul className="flex w-full flex-wrap justify-center gap-x-6 gap-y-1">
-            {packs.slice(0, 4).map((pack) => (
+            {recent.map((pack) => (
               <li key={pack.id}>
                 <button type="button" onClick={() => go(`fjord://packs/${pack.id}`)} className="text-sm text-slate-500 transition-colors duration-150 hover:text-(--accent) dark:text-slate-400">
-                  {pack.name} <span className="text-slate-400 dark:text-slate-500">{readinessText(pack)}</span>
+                  {pack.name} <span className="text-slate-500 dark:text-slate-400">{readinessText(pack)}</span>
                 </button>
               </li>
             ))}
@@ -41,8 +47,13 @@ export default function HomePage({ settings = false }: { settings?: boolean }) {
             maps
           </button>
           <button type="button" onClick={() => go("fjord://packs")} className="text-sm text-(--accent) hover:underline">
-            {packs && packs.length > 0 ? "all trip packs" : "make a trip pack"}
+            {packs.length > 0 ? "trip packs" : "plan a trip"}
           </button>
+          {packs.length === 0 && (
+            <button type="button" onClick={trySample} className="text-sm text-(--accent) hover:underline">
+              try a sample trip
+            </button>
+          )}
         </div>
       </div>
     ) : undefined;

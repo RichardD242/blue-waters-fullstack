@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, WifiOff } from "lucide-react";
 import type { LibraryItem } from "../browser/types.ts";
+import ReaderPage from "./ReaderPage.tsx";
 import { go, useTitle } from "./usePage.ts";
+import { hostOf, textButton } from "./ui.ts";
 
-// fjord://offline/<id>: notes. routes and maps open in fjord maps (fjord://maps?item=<id>)
+// fjord://offline/<id>: a note, or a saved page in the reading view. routes and maps open in fjord maps (fjord://maps?item=<id>)
 export default function OfflineItemPage({ id }: { id: string }) {
   const library = window.electron?.library;
   const [item, setItem] = useState<LibraryItem | null | undefined>(undefined);
@@ -23,9 +25,10 @@ export default function OfflineItemPage({ id }: { id: string }) {
   }, [id, library]);
 
   if (item === undefined) return null;
+  if (item?.available && (item.kind === "page" || (item.kind === "document" && /^html?$/.test(item.fileType)))) return <ReaderPage item={item} />;
   if (item === null || item.kind !== "note") {
     return (
-      <main className="flex flex-1 flex-col items-center gap-3 px-4 py-24 text-center text-slate-400 dark:text-slate-500">
+      <main className="flex flex-1 flex-col items-center gap-3 px-4 py-24 text-center text-slate-500 dark:text-slate-400">
         <p>this item isn't in the library anymore</p>
         <button type="button" onClick={() => go("fjord://offline")} className="text-(--accent) hover:underline">
           open the offline library
@@ -50,7 +53,7 @@ export default function OfflineItemPage({ id }: { id: string }) {
         <button type="button" onClick={() => go("fjord://offline")} className="flex items-center gap-2 text-sm text-slate-400 transition-colors duration-150 hover:text-(--accent)">
           <ArrowLeft size={14} /> offline library
         </button>
-        <span className="flex items-center gap-1.5 text-sm text-slate-400 dark:text-slate-500">
+        <span className="flex items-center gap-1.5 text-sm text-slate-500 dark:text-slate-400">
           <WifiOff size={13} /> available offline
         </span>
       </div>
@@ -69,8 +72,34 @@ export default function OfflineItemPage({ id }: { id: string }) {
           placeholder="write something"
           className="min-h-[24rem] w-full resize-y rounded-2xl border border-slate-200 bg-white p-4 text-slate-700 outline-none focus:border-(--accent) dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
         />
-        <p className="text-right text-xs text-slate-400">{saved ? "saved" : "saving"}</p>
+        <div className="flex items-start justify-between gap-6 text-sm text-slate-500 dark:text-slate-400">
+          {item.sourceUrl || item.meta?.fromItem ? <Source item={item} /> : <span />}
+          <span role="status">{saved ? "saved" : "saving"}</span>
+        </div>
       </div>
     </main>
+  );
+}
+
+/** where a kept passage is from: the saved page when it's still here, and the website */
+function Source({ item }: { item: LibraryItem }) {
+  const [page, setPage] = useState<LibraryItem | null>(null);
+  const from = item.meta?.fromItem ? String(item.meta.fromItem) : null;
+  useEffect(() => {
+    if (from) window.electron?.library?.get(from).then((found) => setPage(found?.available ? found : null));
+  }, [from]);
+  return (
+    <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1">
+      {page && (
+        <button type="button" onClick={() => go(page.kind === "page" ? `fjord://offline/${page.id}` : page.fileUrl!)} className={`${textButton} text-left`}>
+          from {page.title}
+        </button>
+      )}
+      {item.sourceUrl && (
+        <button type="button" onClick={() => go(item.sourceUrl)} className={textButton}>
+          {page ? "open the website" : `from ${hostOf(item.sourceUrl)}`}
+        </button>
+      )}
+    </span>
   );
 }

@@ -1,4 +1,4 @@
-import type { Bookmark, DownloadItem, LibraryItem, LocalSearchResponse, RouteData, Suggestion, TabState, TripPack } from "./browser/types.ts";
+import type { Bookmark, CaptureJob, DownloadItem, LibraryItem, LocalSearchResponse, OpenTab, RouteData, Suggestion, TabState, TripPack } from "./browser/types.ts";
 import type { EnvironmentId } from "./fjordranger/environments.ts";
 import type { Mode } from "./fjordranger/modes.ts";
 
@@ -24,9 +24,11 @@ export interface AppState {
   /** null = the system's downloads folder */
   downloadFolder?: string | null;
   askDownload?: boolean;
+  /** step of the reading view's text size */
+  readingSize?: number;
 }
 
-export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark" | "importOffered" | "downloadFolder" | "askDownload">>;
+export type AppPatch = Partial<Pick<AppState, "name" | "environment" | "mode" | "dark" | "importOffered" | "downloadFolder" | "askDownload" | "readingSize">>;
 
 export interface ChromeProfile {
   id: string;
@@ -89,6 +91,14 @@ export interface Favorite {
   title: string;
   url: string;
 }
+
+export interface PackName {
+  id: string;
+  name: string;
+  items: string[];
+}
+
+export type SaveResult = { ok: true; item?: LibraryItem; reused?: boolean; pack?: { id: string; name: string } } | { ok: false; error: string };
 
 export interface TabsSnapshot {
   activeId: string | null;
@@ -225,6 +235,9 @@ export interface ElectronBridge {
     onFind?: (callback: (command: { open?: boolean; step?: number }) => void) => Unsubscribe;
     onSaving?: (callback: (info: { id: string }) => void) => Unsubscribe;
     onSaved?: (callback: (info: { id: string; ok: boolean; error: string }) => void) => Unsubscribe;
+    /** something was kept from this tab; url is the fjord page that shows it */
+    onNotice?: (callback: (info: { id: string; text: string; label: string; url: string }) => void) => Unsubscribe;
+    onSaveMenu?: (callback: () => void) => Unsubscribe;
   };
   /** settings page: local backup and restore */
   backup?: {
@@ -283,7 +296,10 @@ export interface ElectronBridge {
     reload: () => void;
     stop: () => void;
     setBounds: (rect: { x: number; y: number; width: number; height: number }) => void;
-    saveOffline: (packId?: string | null) => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
+    /** target: a trip pack's id, "new" for a new one, nothing for the library only */
+    saveOffline: (target?: string | null) => Promise<SaveResult>;
+    /** one of fjord ranger's own pages, in the tab that already shows it or in a new one */
+    showPage: (url: string) => void;
     reopen: () => void;
     move?: (id: string, index: number) => void;
     pin?: (id: string, pinned: boolean) => void;
@@ -349,6 +365,11 @@ export interface ElectronBridge {
     route: (id: string) => Promise<RouteData | null>;
     search: (query: string) => Promise<{ itemId: string; snippet: string }[]>;
     refresh: (id: string) => Promise<{ ok: true; item: LibraryItem } | { ok: false; error: string }>;
+    /** the html inside a saved page (only ever read, never shown as it is), or null */
+    article: (id: string) => Promise<{ item: LibraryItem; html: string } | null>;
+    articleImage: (id: string, address: string) => Promise<{ type: string; bytes: Uint8Array } | null>;
+    /** keeps a passage as a note with its source */
+    highlight: (id: string, quote: string) => Promise<LibraryItem | null>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
   history: {
@@ -367,9 +388,20 @@ export interface ElectronBridge {
     exportFile?: () => Promise<boolean>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
-  /** trip packs (the window only lists them, for "save to pack") */
+  /** fjord pages, not in private tabs: saving open tabs into a trip pack */
+  capture?: {
+    tabs: () => Promise<{ private: boolean; tabs: OpenTab[] }>;
+    status: () => Promise<CaptureJob | null>;
+    start: (packId: string, tabIds: string[]) => Promise<{ ok: true; id: string } | { ok: false; error: string }>;
+    retry: () => Promise<boolean>;
+    cancel: () => Promise<boolean>;
+    dismiss: () => Promise<void>;
+    onChanged: (callback: (job: CaptureJob | null) => void) => Unsubscribe;
+  };
+  /** trip packs (the window only gets their names, for the save menu) */
   packs?: {
-    list: () => Promise<TripPack[]>;
+    names?: () => Promise<PackName[]>;
+    list?: () => Promise<TripPack[]>;
     get?: (id: string) => Promise<TripPack | null>;
     create?: (info: { name?: string }) => Promise<TripPack>;
     update?: (id: string, patch: { name?: string; notes?: string; cover?: string | null }) => Promise<TripPack | null>;
@@ -382,6 +414,9 @@ export interface ElectronBridge {
     exportFile?: (id: string) => Promise<{ ok: true; size: number; resources: number } | { ok: false; error: string } | null>;
     importFile?: () => Promise<{ ok: true; pack: TripPack; skipped: number } | { ok: false; error: string } | null>;
     createSample?: () => Promise<TripPack | null>;
+    removeSample?: (id: string) => Promise<boolean>;
+    dropMissing?: (id: string) => Promise<TripPack | null>;
+    openTrip?: (id: string) => Promise<{ opened: number; already: number; left: number; unusable: number; online: boolean } | null>;
     onChanged: (callback: (change: { kind: string }) => void) => Unsubscribe;
   };
   downloads?: {

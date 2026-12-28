@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 import HomePage from "./HomePage.tsx";
 import SearchPage from "./SearchPage.tsx";
@@ -9,6 +10,7 @@ import DownloadsPage from "./DownloadsPage.tsx";
 import OfflineItemPage from "./OfflineItemPage.tsx";
 import PacksPage from "./PacksPage.tsx";
 import PackPage from "./PackPage.tsx";
+import SaveTabsPage from "./SaveTabsPage.tsx";
 import AboutPage from "./AboutPage.tsx";
 import MapsPage from "./MapsPage.tsx";
 import AtlasPage from "./AtlasPage.tsx";
@@ -24,7 +26,11 @@ function pageFor(page: string) {
   // fjord://offline/<id> and fjord://packs/<id>
   const sub = decodeURIComponent(window.location.pathname.replace(/^\/+|\/+$/g, ""));
   if (page === "offline" && sub) return <OfflineItemPage id={sub} />;
-  if (page === "packs") return sub ? <PackPage id={sub} /> : <PacksPage />;
+  if (page === "packs") {
+    const params = new URLSearchParams(window.location.search);
+    if (!sub && params.get("save") === "tabs") return <SaveTabsPage packId={params.get("pack")} />;
+    return sub ? <PackPage id={sub} /> : <PacksPage />;
+  }
   switch (page) {
     case "search":
       return <SearchPage />;
@@ -51,6 +57,11 @@ function pageFor(page: string) {
 
 function Shell({ children }: { children: ReactNode }) {
   const theme = usePageTheme();
+  // scrollbars and form controls belong to the whole page: dark modes tell the browser too
+  useEffect(() => {
+    document.documentElement.style.colorScheme = theme.forceDark ? "dark" : "";
+    document.documentElement.style.scrollbarColor = theme.forceDark ? "#7d8a91 transparent" : "";
+  }, [theme.forceDark]);
   return (
     <div className={`${theme.className} ${theme.forceDark ? "dark" : ""} flex min-h-screen flex-col bg-white dark:bg-slate-900`}>
       {children}

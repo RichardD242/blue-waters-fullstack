@@ -18,9 +18,9 @@ const secondary = `flex items-center gap-2 rounded-full border border-slate-200 
 const primary = `rounded-full bg-(--accent) px-5 py-2 text-sm text-(--accent-contrast) transition-colors duration-150 hover:bg-(--accent-hover) disabled:opacity-40 ${ring}`;
 const control = `flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm transition-colors duration-150 hover:border-slate-400 hover:text-slate-900 ${ring}`;
 const muted = "text-slate-500 dark:text-slate-400";
-const faint = "text-xs text-slate-400 dark:text-slate-500";
+const faint = "text-xs text-slate-500 dark:text-slate-400";
 const warn = "text-amber-700 dark:text-amber-400";
-const heading = "text-xs text-slate-400 dark:text-slate-500";
+const heading = "text-xs text-slate-500 dark:text-slate-400";
 
 // ---------- places (natural earth, on this computer) ----------
 
@@ -759,7 +759,7 @@ function PackPicker({ itemId, title, onAdded }: { itemId: string; title: string;
   const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
-    window.electron?.packs?.list().then((list) => setPacks(list ?? []));
+    window.electron?.packs?.list?.().then((list) => setPacks(list ?? []));
   }, []);
 
   async function add() {

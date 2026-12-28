@@ -22,10 +22,11 @@ import AddressBar from "./components/AddressBar.tsx";
 import FindBar from "./components/FindBar.tsx";
 import { addressFor } from "./utils/fjordUrl.ts";
 import { describeLoadError } from "./utils/pageErrors.ts";
-import { onOverlay, overlayAvailable, showOverlay, hideOverlay } from "./overlay.ts";
+import { useOverlayMenu } from "./hooks/useOverlayMenu.ts";
+import type { MenuEntry } from "./hooks/useOverlayMenu.ts";
 import type { BrowserTheme } from "./theme.ts";
-import type { Bookmark, DownloadItem, TripPack } from "./types.ts";
-import type { OverlayMenuItem, TabsSnapshot } from "../electron.d.ts";
+import type { Bookmark, DownloadItem } from "./types.ts";
+import type { PackName, SaveResult, TabsSnapshot } from "../electron.d.ts";
 import { useDarkMode } from "../fjordranger/hooks/useDarkMode.ts";
 import { useEnvironment } from "../fjordranger/hooks/useEnvironment.ts";
 import { useMode } from "../fjordranger/hooks/useMode.ts";
@@ -42,7 +43,15 @@ interface BrowserProps {
 const toolbarButton =
   "shrink-0 rounded-full border border-slate-200 p-2 text-slate-500 transition-colors duration-150 hover:border-(--accent) hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:pointer-events-none disabled:opacity-40 dark:border-slate-700 dark:text-slate-400";
 
-type SaveState = "idle" | "saving" | "saved" | "failed";
+/** one line under the toolbar about something that just happened in this tab, and what can be done next */
+interface Notice {
+  text: string;
+  failed?: boolean;
+  action?: { label: string; run: () => void };
+}
+const NOTICE_MS = 8000;
+const MAX_PACKS_IN_MENU = 8;
+const barLink = "shrink-0 rounded text-(--accent) hover:underline focus-visible:outline-2 focus-visible:outline-(--accent)";
 const MENU_WIDTH = 260;
 const ENV_ORDER: EnvironmentId[] = ["blue-waters", "white-highlands"];
 const MODE_ORDER: Mode[] = ["normal", "military", "offroad"];
@@ -61,13 +70,13 @@ export default function Browser({ theme, mode }: BrowserProps) {
   const env = useEnvironment();
   const { setMode } = useMode();
   const [snapshot, setSnapshot] = useState<TabsSnapshot>({ activeId: null, tabs: [] });
-  const [saveState, setSaveState] = useState<SaveState>("idle");
-  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([]);
   const [downloads, setDownloads] = useState<DownloadItem[]>([]);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [siteMenu, setSiteMenu] = useState<{ rect: DOMRect; items: { item: OverlayMenuItem; run: () => void }[] } | null>(null);
-  const [packs, setPacks] = useState<TripPack[]>([]);
+  const [siteMenu, setSiteMenu] = useState<{ rect: DOMRect; items: MenuEntry[] } | null>(null);
+  const [packs, setPacks] = useState<PackName[]>([]);
   const [saveMenuOpen, setSaveMenuOpen] = useState(false);
   const [findOpen, setFindOpen] = useState(false);
   const [findFocus, setFindFocus] = useState(0);
@@ -100,14 +109,14 @@ export default function Browser({ theme, mode }: BrowserProps) {
     return d.onChanged(setDownloads);
   }, []);
 
-  // trip packs, for "save to pack" (offroad)
+  // trip packs, for the save menu
   useEffect(() => {
     const p = window.electron?.packs;
-    if (!p || !offroad) return;
-    const load = () => p.list().then(setPacks);
+    if (!p?.names) return;
+    const load = () => p.names!().then(setPacks);
     load();
     return p.onChanged((change) => change.kind === "packs" && load());
-  }, [offroad]);
+  }, []);
 
   // tell the main process where the page goes
   useLayoutEffect(() => {
@@ -134,9 +143,15 @@ export default function Browser({ theme, mode }: BrowserProps) {
   }, [active?.title, theme.name]);
 
   useEffect(() => {
-    setSaveState("idle");
-    setSaveError("");
+    setSaving(false);
+    setNotice(null);
   }, [active?.id, active?.url]);
+  // good news goes away by itself; what went wrong stays until it's read
+  useEffect(() => {
+    if (!notice || notice.failed) return;
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [notice]);
 
   // ctrl+f, f3 and escape arrive from the main process (they work while the page has focus)
   useEffect(
@@ -157,31 +172,55 @@ export default function Browser({ theme, mode }: BrowserProps) {
   activeIdRef.current = active?.id;
   useEffect(() => {
     const ui = window.electron?.ui;
-    const offSaving = ui?.onSaving?.((info) => info.id === activeIdRef.current && setSaveState("saving"));
-    const offSaved = ui?.onSaved?.((info) => {
-      if (info.id !== activeIdRef.current) return;
-      setSaveState(info.ok ? "saved" : "failed");
-      setSaveError(info.error);
-    });
-    return () => {
-      offSaving?.();
-      offSaved?.();
-    };
+    const here = (info: { id: string }) => info.id === activeIdRef.current;
+    const off = [
+      ui?.onSaving?.((info) => here(info) && setSaving(true)),
+      ui?.onSaved?.((info) => {
+        if (!here(info)) return;
+        setSaving(false);
+        showSaved.current(info.ok ? { ok: true } : info);
+      }),
+      ui?.onNotice?.((info) => here(info) && setNotice({ text: info.text, action: { label: info.label, run: () => api?.showPage(info.url) } })),
+      // ctrl+s, also while the page has the keyboard
+      ui?.onSaveMenu?.(() => {
+        if (!saveButton.current || saveButton.current.disabled) return;
+        saveButton.current.focus();
+        setSaveMenuOpen(true);
+      }),
+    ];
+    return () => off.forEach((stop) => stop?.());
   }, []);
 
   function go(url: string) {
     api?.navigate(url);
   }
 
-  async function savePageOffline(packId?: string) {
+  /** says what a save did. target: a trip pack's id, "new", or nothing for the library */
+  function reportSave(result: SaveResult, target?: string) {
+    if (!result.ok) setNotice({ text: result.error, failed: true, action: { label: "try again", run: () => savePage(target) } });
+    else if (result.pack) {
+      const { id, name } = result.pack;
+      setNotice({ text: `saved offline in ${name}`, action: { label: "open trip pack", run: () => api?.showPage(`fjord://packs/${id}`) } });
+    } else setNotice({ text: "saved to the offline library", action: { label: "add to a trip pack", run: () => setSaveMenuOpen(true) } });
+  }
+  const showSaved = useRef(reportSave);
+  showSaved.current = reportSave;
+
+  async function savePage(target?: string) {
     if (!api) return;
-    setSaveState("saving");
-    const result = await api.saveOffline(packId);
-    setSaveState(result.ok ? "saved" : "failed");
-    setSaveError(result.ok ? "" : result.error);
+    const tabId = active?.id;
+    setSaving(true);
+    setNotice(null);
+    const result = await api.saveOffline(target);
+    if (tabId !== activeIdRef.current) return; // it's saved; the tab in view is another one by now
+    setSaving(false);
+    reportSave(result, target);
   }
 
   const webPage = Boolean(active && /^https?:/i.test(active.url));
+  // private pages are never saved
+  const canSave = webPage && !active!.private && !military;
+  const savedId = canSave ? active!.saved ?? null : null;
   const starred = webPage && bookmarks.some((b) => b.url === active!.url);
   // a private session's downloads only show while a private tab is active
   const visibleDownloads = downloads.filter((d) => !d.private || active?.private);
@@ -189,7 +228,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
 
   // ---------- the browser menu: environments, modes, and fjord ranger's pages ----------
 
-  const menu: { item: OverlayMenuItem; run: () => void }[] = [
+  const menu: MenuEntry[] = [
     ...ENV_ORDER.map((id, i) => ({
       item: { label: ENVIRONMENTS[id].name, section: i === 0 ? "environment" : undefined, checked: env.environment?.id === id },
       run: () => env.choose(id),
@@ -198,105 +237,47 @@ export default function Browser({ theme, mode }: BrowserProps) {
       item: { label: MODES[id].label, section: i === 0 ? "mode" : undefined, checked: mode === id },
       run: () => setMode(id),
     })),
-    { item: { label: "bookmarks", section: "go to" }, run: () => go("fjord://bookmarks") },
-    { item: { label: "history" }, run: () => go("fjord://history") },
-    { item: { label: "downloads" }, run: () => go("fjord://downloads") },
+    { item: { label: "trip packs", section: "go to" }, run: () => go("fjord://packs") },
     { item: { label: "offline library" }, run: () => go("fjord://offline") },
     { item: { label: "maps" }, run: () => go("fjord://maps") },
-    { item: { label: "trip packs" }, run: () => go("fjord://packs") },
+    { item: { label: "bookmarks" }, run: () => go("fjord://bookmarks") },
+    { item: { label: "history" }, run: () => go("fjord://history") },
+    { item: { label: "downloads" }, run: () => go("fjord://downloads") },
     { item: { label: "reopen closed tab", disabled: !snapshot.canReopen }, run: () => api?.reopen() },
     { item: { label: "settings" }, run: () => go("fjord://settings") },
     { item: { label: "about" }, run: () => go("fjord://about") },
   ];
-  const menuRef = useRef(menu);
-  menuRef.current = menu;
+  const under = (button: HTMLElement | null) => {
+    const rect = button?.getBoundingClientRect();
+    return rect ? { x: rect.right - MENU_WIDTH - 12, y: rect.bottom, width: MENU_WIDTH + 24 } : null;
+  };
+  const menuLook = { themeClass, dark: dark || theme.forceDark };
+  useOverlayMenu({ owner: "menu", open: menuOpen, entries: menu, place: () => under(menuButton.current), onClose: () => setMenuOpen(false), button: menuButton, ...menuLook });
 
-  useEffect(() => {
-    if (!overlayAvailable()) return;
-    return onOverlay("menu", {
-      pick: (index) => {
-        setMenuOpen(false);
-        hideOverlay("menu");
-        menuRef.current[index]?.run();
-      },
-      dismiss: () => setMenuOpen(false),
-    });
-  }, []);
+  // ---------- the save menu: this page, a trip pack, or several open tabs at once ----------
 
-  const menuKey = JSON.stringify([menuOpen, menu.map((m) => m.item), themeClass, dark]);
-  useEffect(() => {
-    if (!menuOpen) {
-      hideOverlay("menu");
-      return;
-    }
-    const rect = menuButton.current?.getBoundingClientRect();
-    if (!rect) return;
-    showOverlay(
-      "menu",
-      { kind: "menu", menu: menu.map((m) => m.item), items: [], highlighted: -1, themeClass, dark: dark || theme.forceDark },
-      { x: rect.right - MENU_WIDTH - 12, y: rect.bottom, width: MENU_WIDTH + 24 },
-    );
-  }, [menuKey]);
-
-  // escape or a click in the toolbar closes the menu
-  useEffect(() => {
-    if (!menuOpen) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-      if (event.target instanceof Node && menuButton.current?.contains(event.target)) return;
-      setMenuOpen(false);
-    };
-    window.addEventListener("keydown", close);
-    window.addEventListener("mousedown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("mousedown", close);
-    };
-  }, [menuOpen]);
-
-  // offroad: with packs, the save button asks where to save
-  const saveMenu = [{ label: "save page to the library" }, ...packs.map((p, i) => ({ label: `save to ${p.name}`, section: i === 0 ? "trip packs" : undefined }))];
-  const saveMenuRef = useRef({ packs, saveMenu });
-  saveMenuRef.current = { packs, saveMenu };
-  useEffect(() => {
-    if (!overlayAvailable()) return;
-    return onOverlay("save", {
-      pick: (index) => {
-        setSaveMenuOpen(false);
-        hideOverlay("save");
-        savePageOffline(index === 0 ? undefined : saveMenuRef.current.packs[index - 1]?.id);
-      },
-      dismiss: () => setSaveMenuOpen(false),
-    });
-  }, []);
-  const saveMenuKey = JSON.stringify([saveMenuOpen, saveMenu, themeClass, dark]);
-  useEffect(() => {
-    if (!saveMenuOpen) {
-      hideOverlay("save");
-      return;
-    }
-    const rect = saveButton.current?.getBoundingClientRect();
-    if (!rect) return;
-    showOverlay(
-      "save",
-      { kind: "menu", menu: saveMenu, items: [], highlighted: -1, themeClass, dark: dark || theme.forceDark },
-      { x: rect.right - MENU_WIDTH - 12, y: rect.bottom, width: MENU_WIDTH + 24 },
-    );
-  }, [saveMenuKey]);
-  useEffect(() => {
-    if (!saveMenuOpen) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-      if (event.target instanceof Node && saveButton.current?.contains(event.target)) return;
-      setSaveMenuOpen(false);
-    };
-    window.addEventListener("keydown", close);
-    window.addEventListener("mousedown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("mousedown", close);
-    };
-  }, [saveMenuOpen]);
+  const openTabs = snapshot.tabs.filter((t) => !t.private && /^https?:/i.test(t.url)).length;
+  const saveMenu: MenuEntry[] = [
+    ...(savedId
+      ? [
+          { item: { label: "open the saved copy", section: "this page is saved" }, run: () => window.electron?.openSuggestion({ type: "saved", label: "", value: savedId }) },
+          { item: { label: "save it again as it is now" }, run: () => savePage() },
+        ]
+      : [{ item: { label: "save this page offline", disabled: !canSave }, run: () => savePage() }]),
+    ...packs.slice(0, MAX_PACKS_IN_MENU).map((pack, i) => {
+      const there = Boolean(savedId && pack.items.includes(savedId));
+      return {
+        item: { label: pack.name, section: i === 0 ? "save this page in a trip pack" : undefined, checked: there, disabled: !canSave || there },
+        run: () => savePage(pack.id),
+      };
+    }),
+    { item: { label: "a new trip pack", section: packs.length === 0 ? "save this page in a trip pack" : undefined, disabled: !canSave }, run: () => savePage("new") },
+    {
+      item: { label: openTabs ? "choose open tabs to save" : "no open websites to save", section: "several pages at once", disabled: openTabs === 0 },
+      run: () => api?.showPage("fjord://packs?save=tabs"),
+    },
+  ];
+  useOverlayMenu({ owner: "save", open: saveMenuOpen, entries: saveMenu, place: () => under(saveButton.current), onClose: () => setSaveMenuOpen(false), button: saveButton, ...menuLook });
 
   // ---------- site information: the real address, the connection, and what the site may use ----------
 
@@ -305,7 +286,7 @@ export default function Browser({ theme, mode }: BrowserProps) {
   async function openSiteInfo(rect: DOMRect) {
     const info = await window.electron?.site?.info();
     if (!info) return;
-    const items: { item: OverlayMenuItem; run: () => void }[] = [
+    const items: MenuEntry[] = [
       { item: { label: info.host || "this page", disabled: true }, run: () => {} },
       {
         item: {
@@ -332,40 +313,15 @@ export default function Browser({ theme, mode }: BrowserProps) {
     );
     setSiteMenu({ rect, items });
   }
-  const siteMenuRef = useRef(siteMenu);
-  siteMenuRef.current = siteMenu;
-  useEffect(() => {
-    if (!overlayAvailable()) return;
-    return onOverlay("site", {
-      pick: (index) => siteMenuRef.current?.items[index]?.run(),
-      dismiss: () => setSiteMenu(null),
-    });
-  }, []);
-  const siteKey = JSON.stringify([siteMenu?.items.map((m) => m.item), themeClass, dark]);
-  useEffect(() => {
-    if (!siteMenu) {
-      hideOverlay("site");
-      return;
-    }
-    showOverlay(
-      "site",
-      { kind: "menu", menu: siteMenu.items.map((m) => m.item), items: [], highlighted: -1, themeClass, dark: dark || theme.forceDark },
-      { x: siteMenu.rect.left - 12, y: siteMenu.rect.bottom + 4, width: 340 },
-    );
-  }, [siteKey]);
-  useEffect(() => {
-    if (!siteMenu) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-      setSiteMenu(null);
-    };
-    window.addEventListener("keydown", close);
-    window.addEventListener("mousedown", close);
-    return () => {
-      window.removeEventListener("keydown", close);
-      window.removeEventListener("mousedown", close);
-    };
-  }, [siteMenu]);
+  useOverlayMenu({
+    owner: "site",
+    open: Boolean(siteMenu),
+    entries: siteMenu?.items ?? [],
+    place: () => siteMenu && { x: siteMenu.rect.left - 12, y: siteMenu.rect.bottom + 4, width: 340 },
+    onClose: () => setSiteMenu(null),
+    keepOpen: true,
+    ...menuLook,
+  });
   useEffect(() => setSiteMenu(null), [active?.id, active?.url]);
 
   const MenuIcon = military ? EyeOff : offroad ? WifiOff : null;
@@ -456,26 +412,19 @@ export default function Browser({ theme, mode }: BrowserProps) {
               <Star size={16} fill={starred ? "currentColor" : "none"} />
             </button>
           )}
-          {offroad && (
+          {!military && (
             <button
               ref={saveButton}
               type="button"
-              onClick={() => (packs.length > 0 ? setSaveMenuOpen((open) => !open) : savePageOffline())}
-              aria-haspopup={packs.length > 0 ? "menu" : undefined}
-              disabled={!webPage || saveState === "saving"}
-              aria-label="save page offline"
-              title={saveState === "failed" ? saveError || "couldn't save this page" : saveState === "saved" ? "saved to the offline library" : "save page"}
-              className={toolbarButton}
+              onClick={() => setSaveMenuOpen((open) => !open)}
+              aria-haspopup="menu"
+              aria-expanded={saveMenuOpen}
+              disabled={saving || active?.private}
+              aria-label={saving ? "saving this page" : savedId ? "saved offline" : "save offline"}
+              title={active?.private ? "private pages are never saved" : saving ? "saving this page" : savedId ? "saved offline (ctrl+s)" : "save offline (ctrl+s)"}
+              className={savedId ? `${toolbarButton} border-(--accent) text-(--accent) dark:border-(--accent) dark:text-(--accent)` : toolbarButton}
             >
-              {saveState === "saving" ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : saveState === "saved" ? (
-                <Check size={16} />
-              ) : saveState === "failed" ? (
-                <AlertTriangle size={16} />
-              ) : (
-                <HardDriveDownload size={16} />
-              )}
+              {saving ? <Loader2 size={16} className="animate-spin" /> : savedId ? <Check size={16} /> : <HardDriveDownload size={16} />}
             </button>
           )}
           {offroad && (
@@ -534,6 +483,29 @@ export default function Browser({ theme, mode }: BrowserProps) {
 
       {findOpen && active && <FindBar tabId={active.id} focusKey={findFocus} step={findStep} onClose={() => setFindOpen(false)} />}
 
+      {notice && (
+        <div role="status" className="flex items-center justify-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-1.5 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+          {notice.failed ? <AlertTriangle size={14} className="shrink-0 text-amber-600 dark:text-amber-400" /> : <Check size={14} className="shrink-0" />}
+          <span className="truncate">{notice.text}</span>
+          {notice.action && (
+            <button
+              type="button"
+              onClick={() => {
+                const { run } = notice.action!;
+                setNotice(null);
+                run();
+              }}
+              className={barLink}
+            >
+              {notice.action.label}
+            </button>
+          )}
+          <button type="button" onClick={() => setNotice(null)} aria-label="close this message" className="shrink-0 rounded-full p-0.5 text-slate-400 hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-(--accent)">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
       {active?.offline && (
         <div className="flex items-center justify-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-1.5 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-400">
           <WifiOff size={14} className="shrink-0" />
@@ -541,8 +513,13 @@ export default function Browser({ theme, mode }: BrowserProps) {
             offline copy, saved {shortDate(active.offline.savedAt)}
             {active.offline.sourceUrl && <> from {new URL(active.offline.sourceUrl).hostname.replace(/^www\./, "")}</>}
           </span>
+          {active.offline.kind === "page" && (
+            <button type="button" onClick={() => go(`fjord://offline/${active.offline!.id}`)} className={barLink}>
+              reading view
+            </button>
+          )}
           {active.offline.sourceUrl && navigator.onLine && (
-            <button type="button" onClick={() => go(active.offline!.sourceUrl)} className="shrink-0 text-(--accent) hover:underline">
+            <button type="button" onClick={() => go(active.offline!.sourceUrl)} className={barLink}>
               open the live page
             </button>
           )}
@@ -560,11 +537,25 @@ export default function Browser({ theme, mode }: BrowserProps) {
             <p className="max-w-md text-slate-500 dark:text-slate-400">
               {active?.crashed ? "the page crashed. reloading usually helps." : loadError!.detail}
             </p>
+            {/* the page was saved before: that copy works without the website */}
+            {loadError && active?.saved && (
+              <button
+                type="button"
+                onClick={() => window.electron?.openSuggestion({ type: "saved", label: "", value: active.saved! })}
+                className="rounded-full bg-(--accent) px-5 py-2 text-sm font-medium text-(--accent-contrast) transition-colors duration-150 hover:bg-(--accent-hover)"
+              >
+                open your saved copy
+              </button>
+            )}
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
                 type="button"
                 onClick={() => api?.reload()}
-                className="rounded-full bg-(--accent) px-5 py-2 text-sm font-medium text-(--accent-contrast) transition-colors duration-150 hover:bg-(--accent-hover)"
+                className={
+                  loadError && active?.saved
+                    ? "rounded-full border border-slate-200 px-5 py-2 text-sm text-slate-600 transition-colors duration-150 hover:border-(--accent) hover:text-(--accent) dark:border-slate-700 dark:text-slate-300"
+                    : "rounded-full bg-(--accent) px-5 py-2 text-sm font-medium text-(--accent-contrast) transition-colors duration-150 hover:bg-(--accent-hover)"
+                }
               >
                 {active?.crashed ? "reload" : "try again"}
               </button>

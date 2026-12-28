@@ -351,7 +351,7 @@ export default function MapsPage() {
                   </>
                 )}
                 {routeItem && routeMeta.error && <p className={warn}>{String(routeMeta.error)}</p>}
-                <p className="text-xs text-slate-400 dark:text-slate-500">for planning. no live position or turn-by-turn directions.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">for planning. no live position or turn-by-turn directions.</p>
               </section>
             )}
 
@@ -376,7 +376,7 @@ export default function MapsPage() {
                 <button type="button" onClick={importFile} className={`flex items-center gap-2 self-start ${quietButton} text-slate-500 hover:text-(--accent)`}>
                   <Upload size={14} aria-hidden /> {pack ? "import a map or route into this pack" : "import a map or route"}
                 </button>
-                <p className="text-xs text-slate-400 dark:text-slate-500">.pmtiles or .mbtiles maps, .gpx routes. a saved map web page is only a picture.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">.pmtiles or .mbtiles maps, .gpx routes. a saved map web page is only a picture.</p>
               </div>
               {offroad && (
                 <button
@@ -518,7 +518,7 @@ function RegionRow({ region, inPackMode, onAdd }: { region: MapRegion; inPackMod
           </button>
         )}
       </div>
-      <p className="text-xs text-slate-400 dark:text-slate-500">
+      <p className="text-xs text-slate-500 dark:text-slate-400">
         {region.status === "installed" && inPackMode
           ? "already on this computer"
           : [formatSize(region.size), region.source === "bundled" ? "included, no download" : "downloaded once", region.dataDate ? `data from ${dateText(region.dataDate)}` : ""].filter(Boolean).join(" · ")}

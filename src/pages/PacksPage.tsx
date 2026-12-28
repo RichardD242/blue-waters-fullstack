@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Backpack, FolderOpen, Plus } from "lucide-react";
+import { Backpack, FolderOpen, HardDriveDownload, Plus } from "lucide-react";
 import { formatSize, readinessText, usePacks } from "./usePacks.ts";
 import { go, useTitle } from "./usePage.ts";
 
@@ -18,6 +18,11 @@ export default function PacksPage() {
     if (pack) go(`fjord://packs/${pack.id}`);
   }
 
+  async function sample() {
+    const pack = await bridge?.createSample?.();
+    if (pack) go(`fjord://packs/${pack.id}`);
+  }
+
   async function openFile() {
     const result = await bridge?.importFile?.();
     if (!result) return;
@@ -30,10 +35,13 @@ export default function PacksPage() {
       <div className="flex flex-col items-center gap-2 text-center">
         <Backpack size={22} className="text-(--accent)" />
         <p className="text-lg text-slate-600 dark:text-slate-300">trip packs</p>
-        <p className="max-w-md text-sm text-slate-400 dark:text-slate-500">everything for one journey in one place, ready without internet</p>
+        <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">everything for one journey in one place, ready without internet</p>
         <div className="flex flex-wrap justify-center gap-2 pt-2">
           <button type="button" onClick={create} className={secondary}>
             <Plus size={15} /> new pack
+          </button>
+          <button type="button" onClick={() => go("fjord://packs?save=tabs")} className={secondary}>
+            <HardDriveDownload size={15} /> save open tabs
           </button>
           <button type="button" onClick={openFile} className={secondary}>
             <FolderOpen size={15} /> open a pack file
@@ -43,10 +51,10 @@ export default function PacksPage() {
       </div>
 
       {packs === null ? null : packs.length === 0 ? (
-        <div className="flex max-w-sm flex-col items-center gap-3 text-center text-sm text-slate-400 dark:text-slate-500">
-          <p>no packs yet. make one for your next trip and add saved pages, pdfs, routes, maps and notes to it.</p>
-          <button type="button" onClick={() => bridge?.createSample?.()} className="text-(--accent) hover:underline">
-            add a sample pack to try it out
+        <div className="flex max-w-sm flex-col items-center gap-3 text-center text-sm text-slate-500 dark:text-slate-400">
+          <p>no packs yet. make one for your next trip, or open the websites you need in tabs and save them together.</p>
+          <button type="button" onClick={sample} className="text-(--accent) hover:underline">
+            try a sample trip first
           </button>
         </div>
       ) : (
@@ -70,7 +78,7 @@ export default function PacksPage() {
                     {pack.name}
                     {pack.sample && <span className="ml-2 text-sm text-slate-400">sample</span>}
                   </span>
-                  <span className="flex flex-wrap gap-x-3 text-sm text-slate-400 dark:text-slate-500">
+                  <span className="flex flex-wrap gap-x-3 text-sm text-slate-500 dark:text-slate-400">
                     <span>{pack.total === 1 ? "1 resource" : `${pack.total} resources`}</span>
                     <span>{formatSize(pack.size)}</span>
                     <span className={pack.readiness === "partial" ? "text-amber-600 dark:text-amber-400" : ""}>{readinessText(pack)}</span>
@@ -81,8 +89,8 @@ export default function PacksPage() {
           ))}
           {!packs.some((p) => p.sample) && (
             <li className="pt-4 text-center">
-              <button type="button" onClick={() => bridge?.createSample?.()} className="text-sm text-slate-400 hover:text-(--accent)">
-                add a sample pack
+              <button type="button" onClick={sample} className="text-sm text-slate-400 hover:text-(--accent)">
+                try the sample trip
               </button>
             </li>
           )}
