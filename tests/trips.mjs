@@ -387,7 +387,11 @@ const scenarios = {
       await shot(page, "pack-repair");
       for (let left = 3; left > 0; left--) {
         await page.click("download it again");
-        await until("one fewer", async () => (await packOf(page, id)).review.filter((r) => r.state === "attention").length === left - 1, 30_000);
+        // on the screen too, or the next click would meet the button of the file that was just fixed
+        const say = left === 1 ? "ready offline" : `${left - 1} thing${left === 2 ? "" : "s"} won't work offline yet`;
+        await until("one fewer", async () => (await packOf(page, id)).review.filter((r) => r.state === "attention").length === left - 1 && (await page.text()).includes(say), 30_000).catch(async (error) => {
+          throw new Error(`${error.message}: ${(await page.text()).slice(0, 400)}`);
+        });
       }
       await text(page, "ready offline");
       const after = await packOf(page, id);
@@ -468,6 +472,7 @@ const scenarios = {
       const wide = [];
       for (const url of ["fjord://home", "fjord://packs", "fjord://packs?save=tabs", "fjord://offline", "fjord://history", "fjord://bookmarks", "fjord://downloads", "fjord://about"]) {
         await go(page, url);
+        await until(url, () => page.run((u) => location.href.replace("/?", "?").replace(/\/$/, "") === u && document.readyState === "complete" && document.body.innerText.trim().length > 0, url));
         await sleep(350);
         await page.size(760, 390);
         await sleep(120);

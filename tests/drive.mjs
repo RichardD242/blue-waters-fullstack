@@ -119,6 +119,8 @@ export async function launch(exe, { profile, env = {}, args = [] }) {
     return (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
   };
   const main = await connect((await until("main process", async () => (await targets(mainPort))[0]))?.webSocketDebuggerUrl);
+  // the debugger answers before electron has started the app's own script
+  await until("the app's script", () => main.run(() => Boolean(process.mainModule?.require)).catch(() => false));
   const find = (prefix) => async () => (await targets(pagePort)).find((t) => t.url.startsWith(prefix));
   const app = {
     pid: child.pid,
