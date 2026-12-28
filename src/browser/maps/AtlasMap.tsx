@@ -1,6 +1,8 @@
 // Fjord Atlas's map: the small bundled world overview, an area being chosen, and (optionally) a route.
 // - the overview is read through window.electron.atlas.overview: bounded byte ranges of one bundled
 //   file, nothing else. it only shows the world roughly; the detail comes with the map that's saved
+// - where a detailed map is already in the library, it's drawn over the overview from that file, so
+//   those places can be seen properly while choosing. still nothing from the internet
 // - "select area" mode: drag a rectangle. afterwards each corner is a handle you can drag, or focus
 //   and move with the arrow keys (shift for bigger steps)
 // - one world, no copies: areas can't cross the 180° line
@@ -10,7 +12,8 @@ import type { GeoJSONSource, Map as MapLibreMap, MapMouseEvent } from "maplibre-
 import "maplibre-gl/dist/maplibre-gl.css";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { PMTiles, Protocol, type Source } from "pmtiles";
-import { blankStyle, ROUTE_COLOR, vectorStyle } from "./style.ts";
+import { LibrarySource } from "./librarySource.ts";
+import { blankStyle, detailLayers, ROUTE_COLOR, vectorStyle } from "./style.ts";
 import type { AtlasBox } from "../../electron.d.ts";
 
 maplibregl.setWorkerUrl(new URL(workerUrl, window.location.href).href);
@@ -19,6 +22,11 @@ maplibregl.addProtocol("pmtiles", protocol.tile);
 
 const OVERVIEW_KEY = "fjord-atlas-overview";
 const MAX_LAT = 85.05;
+// library maps are drawn from here on (the overview is as good before), a few at a time
+const DETAIL_ZOOM = 6;
+const MAX_DETAIL_MAPS = 3;
+// from here on the overview alone is too rough to tell streets and paths
+const ROUGH_ZOOM = 8;
 
 class OverviewSource implements Source {
   getKey() {
@@ -29,6 +37,16 @@ class OverviewSource implements Source {
     return { data: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
   }
 }
+
+/** a detailed map in the library that can be drawn here */
+export interface DetailMap {
+  itemId: string;
+  title: string;
+  bounds: AtlasBox;
+}
+
+/** what the middle of the map shows: only the overview, too close for it ("rough"), or a library map */
+export type AtlasView = { kind: "overview" } | { kind: "rough" } | { kind: "detail"; title: string };
 
 export interface AtlasMapHandle {
   zoomIn: () => void;
@@ -46,6 +64,8 @@ interface AtlasMapProps {
   drawing: boolean;
   /** [lat, lon] parts of a route to show */
   route: [number, number][][] | null;
+  details: DetailMap[];
+  onView: (view: AtlasView) => void;
   onBox: (box: AtlasBox) => void;
   onDrawEnd: () => void;
   onError?: (message: string) => void;
@@ -91,18 +111,20 @@ const CORNERS: { id: string; label: string; x: 0 | 2; y: 1 | 3 }[] = [
   { id: "sw", label: "south-west corner", x: 0, y: 1 },
 ];
 
-const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ overview, attribution, box, drawing, route, onBox, onDrawEnd, onError }, ref) {
+const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ overview, attribution, box, drawing, route, details, onView, onBox, onDrawEnd, onError }, ref) {
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<MapLibreMap | null>(null);
   const markers = useRef<maplibregl.Marker[]>([]);
-  const latest = useRef({ box, drawing, onBox, onDrawEnd, route });
-  latest.current = { box, drawing, onBox, onDrawEnd, route };
+  const latest = useRef({ box, drawing, onBox, onDrawEnd, route, details, onView });
+  latest.current = { box, drawing, onBox, onDrawEnd, route, details, onView };
+  const drawn = useRef(new Map<string, string[]>()); // library map id -> its layers on the map now
 
   const padding = () => {
     const width = container.current?.clientWidth ?? 800;
     const height = container.current?.clientHeight ?? 600;
-    const left = width > 900 ? 400 : 40;
-    return { top: Math.min(70, height * 0.12), bottom: Math.min(70, height * 0.12), left: Math.min(left, width * 0.45), right: Math.min(80, width * 0.1) };
+    // the panel is 360 wide and always beside the map: also in the smallest window (760)
+    const left = width > 700 ? 400 : 40;
+    return { top: Math.min(70, height * 0.12), bottom: Math.min(70, height * 0.12), left, right: Math.min(80, width * 0.1) };
   };
 
   useImperativeHandle(ref, () => ({
@@ -123,6 +145,44 @@ const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ o
     },
   }));
 
+  /** draws the library maps that are in view, takes the others off, and says what the middle shows */
+  const syncDetails = () => {
+    const m = instance.current;
+    if (!m || !m.getLayer("route-line")) return;
+    const zoom = m.getZoom();
+    const view = m.getBounds();
+    const inView = (b: AtlasBox) => b[0] < view.getEast() && b[2] > view.getWest() && b[1] < view.getNorth() && b[3] > view.getSouth();
+    const p = padding();
+    const node = container.current!;
+    const middle = m.unproject([(p.left + node.clientWidth - p.right) / 2, node.clientHeight / 2]);
+    const holdsMiddle = (b: AtlasBox) => middle.lng >= b[0] && middle.lng <= b[2] && middle.lat >= b[1] && middle.lat <= b[3];
+    // without the overview there is no style to draw into (its fonts and symbols), only paper
+    const wanted = overview && zoom >= DETAIL_ZOOM ? latest.current.details.filter((d) => inView(d.bounds)) : [];
+    const shown = wanted.sort((a, b) => Number(holdsMiddle(b.bounds)) - Number(holdsMiddle(a.bounds))).slice(0, MAX_DETAIL_MAPS);
+
+    for (const [id, layers] of drawn.current) {
+      if (shown.some((d) => d.itemId === id)) continue;
+      layers.forEach((layer) => m.removeLayer(layer));
+      m.removeSource(`detail-${id}`);
+      protocol.tiles.delete(new LibrarySource(id).getKey());
+      drawn.current.delete(id);
+    }
+    // land and roads go under every label, so the overview's names aren't cut off at a map's edge
+    const firstLabel = m.getStyle().layers.find((layer) => layer.type === "symbol")?.id ?? "route-line";
+    for (const { itemId } of shown) {
+      if (drawn.current.has(itemId)) continue;
+      const file = new LibrarySource(itemId);
+      protocol.add(new PMTiles(file));
+      const source = `detail-${itemId}`;
+      m.addSource(source, { type: "vector", url: `pmtiles://${file.getKey()}` });
+      const layers = detailLayers(source, DETAIL_ZOOM);
+      layers.forEach((layer) => m.addLayer(layer, layer.type === "symbol" ? "route-line" : firstLabel));
+      drawn.current.set(itemId, layers.map((layer) => layer.id));
+    }
+    const here = shown.find((d) => holdsMiddle(d.bounds));
+    latest.current.onView(zoom < ROUGH_ZOOM ? { kind: "overview" } : here ? { kind: "detail", title: here.title } : { kind: "rough" });
+  };
+
   // the map itself: built once
   useEffect(() => {
     const node = container.current;
@@ -138,7 +198,7 @@ const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ o
       center: [10, 50],
       zoom: 3,
       minZoom: 1,
-      maxZoom: 13,
+      maxZoom: 15,
       renderWorldCopies: false,
       maxBounds: [[-180, -MAX_LAT], [180, MAX_LAT]],
       attributionControl: false,
@@ -161,7 +221,9 @@ const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ o
       // a soft dark edge under the line, so light accents (dark themes) still read on the paper-coloured map
       m.addLayer({ id: "area-casing", type: "line", source: "area", paint: { "line-color": "#1e293b", "line-opacity": 0.35, "line-width": 4.5 } });
       m.addLayer({ id: "area-line", type: "line", source: "area", paint: { "line-color": color, "line-width": 2.5 } });
+      syncDetails();
     });
+    m.on("moveend", syncDetails);
     m.on("error", (event: { error?: { message?: string } }) => {
       const message = String(event?.error?.message ?? "");
       if (!/404|not found|AbortError/i.test(message)) onError?.(message);
@@ -209,8 +271,14 @@ const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ o
       m.remove();
       instance.current = null;
       protocol.tiles.delete(OVERVIEW_KEY);
+      drawn.current.forEach((_layers, id) => protocol.tiles.delete(new LibrarySource(id).getKey()));
+      drawn.current.clear();
     };
   }, [overview]);
+
+  // a map was added to or deleted from the library
+  const detailKey = details.map((d) => d.itemId).join();
+  useEffect(syncDetails, [detailKey]);
 
   // drawing mode: the map doesn't pan while an area is drawn
   useEffect(() => {
@@ -225,9 +293,8 @@ const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ o
   useEffect(() => {
     const m = instance.current;
     if (!m) return;
-    const apply = () => (m.getSource("area") as GeoJSONSource | undefined)?.setData(boxData(box));
-    if (m.isStyleLoaded()) apply();
-    else m.once("load", apply);
+    // not there yet: "load" adds it with the area of that moment
+    (m.getSource("area") as GeoJSONSource | undefined)?.setData(boxData(box));
 
     if (!box) {
       markers.current.forEach((k) => k.remove());
@@ -271,11 +338,7 @@ const AtlasMap = forwardRef<AtlasMapHandle, AtlasMapProps>(function AtlasMap({ o
 
   // a route to fit the area to
   useEffect(() => {
-    const m = instance.current;
-    if (!m) return;
-    const apply = () => (m.getSource("route") as GeoJSONSource | undefined)?.setData(routeData(route));
-    if (m.isStyleLoaded()) apply();
-    else m.once("load", apply);
+    (instance.current?.getSource("route") as GeoJSONSource | undefined)?.setData(routeData(route));
   }, [route]);
 
   return (

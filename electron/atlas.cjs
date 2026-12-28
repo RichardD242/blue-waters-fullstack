@@ -19,6 +19,8 @@ const path = require("node:path");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const crypto = require("node:crypto");
+const { promisify } = require("node:util");
+const gunzip = promisify(require("node:zlib").gunzip);
 const library = require("./library.cjs");
 const pmtilesFile = require("./pmtiles-file.cjs");
 const tileCheck = require("./tile-check.cjs");
@@ -80,20 +82,40 @@ const sha256File = (file) =>
   });
 
 // checked once per run (and again if the file changes): a damaged or swapped program never runs
-let extractorChecked = null; // { stamp, ok }
-async function extractorOk() {
+let extractorChecked = null; // { stamp, problem }
+
+/** why the extractor can't be used, in words for the page, or "" */
+async function extractorProblem() {
+  const { file: name, sha256 } = config().extractor;
   const file = extractorPath();
   let st;
   try {
     st = await fsp.stat(file);
   } catch {
-    return false;
+    return `the map maker (${name}) is missing from this copy of Fjord Ranger. antivirus software may have removed it. unzip or install Fjord Ranger again`;
   }
   const stamp = `${st.size}:${st.mtimeMs}`;
-  if (extractorChecked?.stamp === stamp) return extractorChecked.ok;
-  const ok = (await sha256File(file).catch(() => "")) === config().extractor.sha256;
-  extractorChecked = { stamp, ok };
-  return ok;
+  if (extractorChecked?.stamp === stamp) return extractorChecked.problem;
+  let sum;
+  try {
+    sum = await sha256File(file);
+  } catch {
+    return `the map maker (${name}) can't be read. antivirus software may be holding it back`; // not remembered: it may pass
+  }
+  const problem = sum === sha256 ? "" : `the map maker (${name}) isn't the one Fjord Ranger came with, so Atlas won't run it. unzip or install Fjord Ranger again`;
+  extractorChecked = { stamp, problem };
+  return problem;
+}
+
+/** the system didn't start the extractor: say what that means instead of "spawn UNKNOWN" */
+function startProblem(error) {
+  const { file: name } = config().extractor;
+  if (error?.code === "ENOENT") return `the map maker (${name}) is missing from this copy of Fjord Ranger. unzip or install Fjord Ranger again`;
+  if (["EMFILE", "ENOMEM", "EAGAIN"].includes(error?.code)) return "this computer is too busy to start the map maker. close something and try again";
+  // smart app control, antivirus and company policies all end here (EPERM, EACCES or UNKNOWN)
+  return process.platform === "win32"
+    ? `Windows didn't let the map maker (${name}) start. it isn't code-signed, so Smart App Control, antivirus or a company policy can block it. maps you already have still work`
+    : `the system didn't let the map maker (${name}) start. maps you already have still work`;
 }
 
 let overviewChecked = null;
@@ -226,14 +248,16 @@ async function preflightNow(source) {
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PREFLIGHT_MS);
-  try {
-    const res = await net.fetch(source.url, {
-      headers: { Range: "bytes=0-126" },
+  const range = (from, to) =>
+    net.fetch(source.url, {
+      headers: { Range: `bytes=${from}-${to}` },
       redirect: "error",
       credentials: "omit",
       cache: "no-store",
       signal: controller.signal,
     });
+  try {
+    const res = await range(0, 126);
     if (res.status !== 206) {
       controller.abort(); // never read a full response: it could be the whole world
       if (res.status === 200) return { ok: false, state: "no-ranges", error: "the map source doesn't allow partial downloads right now, so Atlas stopped instead of downloading the whole world map" };
@@ -243,13 +267,44 @@ async function preflightNow(source) {
     const head = Buffer.from(await res.arrayBuffer());
     if (head.length !== 127 || head.toString("latin1", 0, 7) !== "PMTiles" || head[7] !== 3) return { ok: false, state: "provider", error: "the map source didn't send a map archive" };
     if (head[96] !== 1 || head[99] !== 1) return { ok: false, state: "provider", error: "the map source's archive can't be cut into areas" };
-    return { ok: true, state: "online", total: Number.isFinite(total) ? total : null, etag: res.headers.get("etag") ?? "" };
+    const etag = res.headers.get("etag") ?? "";
+    const about = await aboutArchive(source, head, etag, range);
+    // the address stays the same when the provider replaces the archive: check it's still our kind of map
+    if (about.version && !about.version.startsWith(`${source.schema}.`)) return { ok: false, state: "provider", error: "the map source has moved to a newer kind of map that this version of Fjord Ranger can't draw" };
+    return { ok: true, state: "online", total: Number.isFinite(total) ? total : null, etag, dataDate: about.dataDate };
   } catch (error) {
     // redirects are never followed (fetch refuses them, and so does this)
     if (/redirect/i.test(String(error?.message))) return { ok: false, state: "refused", error: "the map source sent Atlas somewhere else, so Atlas didn't follow it" };
     return { ok: false, state: "unreachable", error: controller.signal.aborted ? "the map source didn't answer in time. try again later" : "the map source can't be reached. check the connection and try again" };
   } finally {
     clearTimeout(timer);
+  }
+}
+
+const MAX_METADATA = 512 * 1024;
+const archiveInfo = new Map(); // source id -> { etag, version, dataDate }
+
+/** the archive's own version and data date, from its metadata (a few kilobytes, read once per archive) */
+async function aboutArchive(source, head, etag, range) {
+  const known = archiveInfo.get(source.id);
+  if (known && etag && known.etag === etag) return known;
+  try {
+    const offset = Number(head.readBigUInt64LE(24));
+    const length = Number(head.readBigUInt64LE(32));
+    if (!Number.isSafeInteger(offset) || !(length > 0) || length > MAX_METADATA) return {};
+    const res = await range(offset, offset + length - 1);
+    if (res.status !== 206) {
+      res.body?.cancel().catch(() => {});
+      return {};
+    }
+    const raw = Buffer.from(await res.arrayBuffer());
+    const meta = JSON.parse((head[97] === 2 ? await gunzip(raw, { maxOutputLength: 8 * MAX_METADATA }) : raw).toString("utf8"));
+    const date = String(meta["planetiler:osm:osmosisreplicationtime"] ?? "").slice(0, 10);
+    const info = { etag, version: String(meta.version ?? ""), dataDate: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "" };
+    archiveInfo.set(source.id, info);
+    return info;
+  } catch {
+    return {}; // only information: the finished map is checked in full anyway
   }
 }
 
@@ -269,7 +324,13 @@ let running = null; // the child process of the current job
 /** runs the extractor with an argument list; resolves { code, output } */
 function runExtractor(args, { cwd, timeoutMs, onOutput }) {
   return new Promise((resolve, reject) => {
-    const child = spawn(extractorPath(), args, { cwd, env: childEnv(), shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    const refused = (error) => reject(new Error(startProblem(error)));
+    let child;
+    try {
+      child = spawn(extractorPath(), args, { cwd, env: childEnv(), shell: false, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (error) {
+      return refused(error); // some refusals are thrown at once, others come as an "error" event
+    }
     running = child;
     let output = "";
     let lastOutput = Date.now();
@@ -291,8 +352,8 @@ function runExtractor(args, { cwd, timeoutMs, onOutput }) {
     child.on("error", (error) => {
       clearTimeout(total);
       clearInterval(stall);
-      running = null;
-      reject(error);
+      if (running === child) running = null;
+      refused(error);
     });
     child.on("close", (code) => {
       clearTimeout(total);
@@ -307,15 +368,18 @@ function runExtractor(args, { cwd, timeoutMs, onOutput }) {
 const UNITS = { B: 1, kB: 1e3, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12 };
 const bytesOf = (n, unit) => Math.round(Number(n) * (UNITS[unit] ?? NaN));
 
-/** what went wrong, from the extractor's own words */
-function explain(output, killedFor) {
+/** what went wrong, from the extractor's own words. local: it was reading a map on this computer */
+function explain(output, killedFor, local) {
   if (killedFor === "timeout") return "making the map took too long and was stopped";
-  if (killedFor === "stalled") return "the download stopped making progress. check the connection and try again";
+  if (killedFor === "stalled") return local ? "making the map stopped making progress and was ended" : "the download stopped making progress. check the connection and try again";
   if (killedFor === "oversized") return "the source sent more than expected, so Atlas stopped";
-  if (/no such host|connection refused|network is unreachable|i\/o timeout|connectex|dial tcp|EOF|connection reset/i.test(output)) return "the connection to the map source was lost. try again";
-  if (/\b(429|503|502|500)\b/.test(output)) return "the map source is busy or unavailable. try again later";
-  if (/\b(403|404)\b/.test(output)) return "the map source refused the request";
   if (/no space|disk full|not enough space/i.test(output)) return "the disk is full";
+  if (local) return /EOF|gzip|invalid|corrupt/i.test(output) ? "the map it was cut from is damaged or incomplete. add that map to the library again, or use the online source" : "the map couldn't be made";
+  // only the status the extractor names: its progress line is full of other numbers ("503 kB/2.1 MB")
+  const status = Number(output.match(/HTTP error: (\d{3})/i)?.[1]);
+  if (status === 429 || status >= 500) return "the map source is busy or unavailable. try again later";
+  if (status) return "the map source refused the request";
+  if (/no such host|connection refused|network is unreachable|i\/o timeout|connectex|dial tcp|EOF|connection reset|forcibly closed|wsarecv|proxyconnect|tls:|x509|timeout/i.test(output)) return "the connection to the map source was lost. nothing was saved. check the connection and try again";
   return "the map couldn't be made";
 }
 
@@ -360,11 +424,44 @@ function update(patch) {
   push(publicJob());
 }
 
-const sameArea = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6);
+const sameArea = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 2e-6);
 
-/** an atlas map of exactly this area and detail that's already in the library */
-function existingMap(bbox, maxzoom, sourceId) {
-  return library.list().find((i) => i.kind === "map" && i.available && i.meta?.atlas && i.meta.atlas.sourceId === sourceId && i.meta.atlas.maxzoom === maxzoom && Array.isArray(i.meta.atlas.bbox) && sameArea(i.meta.atlas.bbox, bbox)) ?? null;
+/** is the whole file there, with readable tiles? (a damaged copy is no reason not to make the map again) */
+async function intact(item, bbox) {
+  try {
+    const file = library.filePath(item.id);
+    return fs.statSync(file).size === item.size && (await sampleTiles(file, bbox, item.meta.maxzoom)).ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * a map of exactly this area and detail that's already in the library, wherever it came from.
+ * one that's already in the trip pack comes first. needs no connection and no extractor
+ */
+async function existingMap(bbox, maxzoom, pack) {
+  const same = library
+    .list()
+    .filter((i) => i.kind === "map" && i.available && i.meta?.schema === "protomaps-v4" && !i.meta.error && i.meta.maxzoom === maxzoom)
+    .filter((i) => {
+      const area = i.meta.atlas?.bbox ?? i.meta.bounds;
+      return Array.isArray(area) && area.length === 4 && sameArea(area, bbox);
+    })
+    .sort((a, b) => Number(Boolean(pack?.items.includes(b.id))) - Number(Boolean(pack?.items.includes(a.id))));
+  for (const item of same) if (await intact(item, bbox)) return item;
+  return null;
+}
+
+const existingInfo = (item) => ({ id: item.id, title: item.title, size: item.size, dataDate: item.meta?.dataDate ?? "" });
+
+/** for the page: is this area, at this detail, already on this computer? */
+async function existing(input, { packs } = {}) {
+  if (!DETAILS.includes(input?.detail)) return null;
+  const area = checkArea(input?.bbox, input.detail);
+  if (area.error) return null;
+  const item = await existingMap(area.bbox, config().details[input.detail].maxzoom, input.packId ? packs?.get(String(input.packId)) : null);
+  return item ? existingInfo(item) : null;
 }
 
 function cleanName(name) {
@@ -390,13 +487,23 @@ async function checkRequest(input) {
 
 const argsFor = (input, output, request, extra = []) => ["extract", input, output, `--bbox=${request.bbox.join(",")}`, `--maxzoom=${request.maxzoom}`, `--download-threads=${THREADS}`, ...extra];
 
+/** our own messages as they are; a system error (with a code and paths in it) in plain words */
+function plainError(error) {
+  if (error?.code === "ENOSPC") return "the disk is full";
+  if (error?.code) return `the map couldn't be made: this computer reported ${error.code}`;
+  return error?.message || "the map couldn't be made";
+}
+
 /** a real size for the area, from the source's own directories (pmtiles extract --dry-run) */
-async function estimate(input) {
+async function estimate(input, { packs } = {}) {
+  // already here: nothing to work out, and nothing that needs a connection or the extractor
+  const already = await existing(input, { packs });
+  if (already) return { ok: false, existing: already, error: `this area is already saved as ${already.title}` };
   const checked = await checkRequest(input);
   if (checked.error) return { ok: false, error: checked.error, tooLarge: Boolean(checked.tooLarge) };
   const { request, resolved } = checked;
-  const already = existingMap(request.bbox, request.maxzoom, resolved.kind === "remote" ? request.sourceId : "library");
-  if (!(await extractorOk())) return { ok: false, error: "the map maker in this copy of Fjord Ranger is missing or damaged. reinstall Fjord Ranger" };
+  const problem = await extractorProblem();
+  if (problem) return { ok: false, error: problem };
   if (job && ["preparing", "downloading", "verifying", "saving"].includes(job.state)) return { ok: false, busy: true, error: "a map is being made right now" };
   if (resolved.kind === "remote") {
     const check = await preflight(resolved.source);
@@ -414,7 +521,7 @@ async function estimate(input) {
     mine.child = running;
     const { code, output, killedFor } = await pending;
     if (killedFor === "cancelled") return { ok: false, superseded: true };
-    if (code !== 0) return { ok: false, connection: resolved.kind === "remote" ? "unreachable" : undefined, error: explain(output, killedFor) };
+    if (code !== 0) return { ok: false, connection: resolved.kind === "remote" ? "unreachable" : undefined, error: explain(output, killedFor, resolved.kind === "local") };
     const size = output.match(/archive size of ([\d.]+) ([kKMGT]?B)/);
     const transfer = output.match(/transferred ([\d.]+) ([kKMGT]?B)/);
     const tiles = Number(output.match(/result tile entries (\d+)/)?.[1] ?? 0);
@@ -434,10 +541,9 @@ async function estimate(input) {
       tooLarge: bytes > limit,
       limit,
       ...(bytes > limit ? { error: `this map would be about ${Math.round(bytes / 1e6)} MB, more than the ${Math.round(limit / 1e6)} MB a map can be. make the area smaller${request.detail === "detailed" ? " or choose standard detail" : ""}` } : {}),
-      existing: already ? { id: already.id, title: already.title } : null,
     };
-  } catch {
-    return { ok: false, error: "the map maker couldn't start" };
+  } catch (error) {
+    return { ok: false, error: plainError(error) };
   } finally {
     if (estimating === mine) estimating = null;
     await fsp.rm(work, { recursive: true, force: true }).catch(() => {});
@@ -482,14 +588,17 @@ async function verifyFile(file, request, work) {
   return { info, samples: samples.checked };
 }
 
+const busy = () => Boolean(job && ["preparing", "downloading", "verifying", "saving"].includes(job.state));
+
 /** make the map: preparing → downloading → verifying → saving → saved */
 async function start(input, { packs } = {}) {
   if (job && ["preparing", "downloading", "verifying", "saving"].includes(job.state)) return { ok: false, error: "a map is being made right now" };
+  const already = await existing(input, { packs });
+  if (already) return { ok: false, existing: already, error: `this area is already saved as ${already.title}` };
   const checked = await checkRequest(input);
   if (checked.error) return { ok: false, error: checked.error, tooLarge: Boolean(checked.tooLarge) };
   const { request, resolved } = checked;
-  const already = existingMap(request.bbox, request.maxzoom, resolved.kind === "remote" ? request.sourceId : "library");
-  if (already) return { ok: false, existing: { id: already.id, title: already.title }, error: `this area is already saved as ${already.title}` };
+  if (busy()) return { ok: false, error: "a map is being made right now" }; // started from another tab meanwhile
   if (request.packId && !packs.get(request.packId)) return { ok: false, error: "the trip pack this map was meant for no longer exists" };
   estimating?.child?.cancel?.();
 
@@ -511,7 +620,8 @@ async function run(mine, request, resolved, packs) {
   };
   try {
     await fsp.mkdir(work, { recursive: true });
-    if (!(await extractorOk())) throw new Error("the map maker in this copy of Fjord Ranger is missing or damaged. reinstall Fjord Ranger");
+    const problem = await extractorProblem();
+    if (problem) throw new Error(problem);
     let source;
     if (resolved.kind === "remote") {
       const check = await preflight(resolved.source, { fresh: true });
@@ -545,7 +655,7 @@ async function run(mine, request, resolved, packs) {
     mine.child = running;
     const ran = await pending;
     if (!stillMine() || ran.killedFor === "cancelled") return { ok: false, cancelled: true };
-    if (ran.code !== 0) throw Object.assign(new Error(explain(ran.output, ran.killedFor)), { connection: "unreachable" });
+    if (ran.code !== 0) throw Object.assign(new Error(explain(ran.output, ran.killedFor, resolved.kind === "local")), resolved.kind === "remote" ? { connection: "unreachable" } : {});
 
     update({ state: "verifying", percent: null });
     const verified = await verifyFile(output, request, work);
@@ -587,11 +697,9 @@ async function run(mine, request, resolved, packs) {
     let packError = "";
     if (request.packId) {
       // the pack it was made for; if that fails, say so (the map is still saved)
-      const pack = packs.get(request.packId);
-      if (pack) {
-        packs.addItems(request.packId, [item.id]);
-        packAdded = { id: pack.id, name: pack.name };
-      } else packError = "the trip pack no longer exists, so the map is only in the library";
+      const pack = packs.addItems(request.packId, [item.id]);
+      if (pack?.items.includes(item.id)) packAdded = { id: pack.id, name: pack.name };
+      else packError = "the trip pack no longer exists, so the map is only in the library";
     }
     const saved = library.get(item.id);
     await cleanupWork();
@@ -603,8 +711,9 @@ async function run(mine, request, resolved, packs) {
   } catch (error) {
     await cleanupWork();
     if (!stillMine()) return { ok: false, cancelled: true };
-    update({ state: "failed", percent: null, error: error.message || "the map couldn't be made", connection: error.connection });
-    return { ok: false, error: error.message };
+    const message = plainError(error);
+    update({ state: "failed", percent: null, error: message, connection: error.connection });
+    return { ok: false, error: message };
   } finally {
     await cleanupWork();
     if (job === mine && mine.cancelled) update({ state: "cancelled", percent: null });
@@ -635,13 +744,15 @@ function dismiss() {
 async function status() {
   const cfg = config();
   const remote = cfg.sources[0] ?? null;
+  const problem = await extractorProblem();
   return {
-    extractor: await extractorOk(),
+    extractor: !problem,
+    extractorProblem: problem,
     overview: await overviewOk(),
     overviewInfo: { maxzoom: cfg.overview.maxzoom, dataDate: cfg.overview.dataDate, attribution: cfg.overview.attribution },
     online: net.isOnline(),
     sources: cfg.sources.map((s) => ({ id: s.id, name: s.name, provider: s.provider ?? "", dataDate: s.dataDate ?? "", attribution: s.attribution, license: s.license ?? "", maxzoom: s.maxzoom })),
-    local: localSources().map((l) => ({ id: l.id, title: l.title, bounds: l.bounds, maxzoom: l.maxzoom, dataDate: l.dataDate })),
+    local: localSources().map((l) => ({ id: l.id, itemId: l.itemId, title: l.title, bounds: l.bounds, maxzoom: l.maxzoom, dataDate: l.dataDate })),
     defaultSource: remote?.id ?? null,
     details: Object.fromEntries(Object.entries(cfg.details).map(([k, v]) => [k, { maxzoom: v.maxzoom, maxAreaKm2: cfg.limits.maxAreaKm2[k] }])),
     maxBytes: cfg.limits.maxBytes,
@@ -671,6 +782,7 @@ function shutdown() {
 module.exports = {
   status,
   connection,
+  existing,
   estimate,
   start,
   cancel,
@@ -680,8 +792,9 @@ module.exports = {
   readOverview,
   checkArea,
   isPrivateAddress,
+  explain,
   // for tests: the same checks a finished file goes through
   checkFile: (file, request) => verifyFile(file, request, path.dirname(file)),
-  busy: () => Boolean(job && ["preparing", "downloading", "verifying", "saving"].includes(job.state)),
+  busy,
   onChange: (fn) => (push = fn),
 };

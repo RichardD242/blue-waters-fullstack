@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Loader2, Minus, Plus, Search, SquareDashed, WifiOff } from "lucide-react";
-import type { AtlasMapHandle } from "../browser/maps/AtlasMap.tsx";
+import type { AtlasMapHandle, AtlasView } from "../browser/maps/AtlasMap.tsx";
 import { appBase } from "../browser/maps/style.ts";
 import type { LibraryItem, RouteData, TripPack } from "../browser/types.ts";
-import type { AtlasBox, AtlasConnection, AtlasDetail, AtlasEstimate, AtlasGateReason, AtlasJob, AtlasStatus } from "../electron.d.ts";
+import type { AtlasBox, AtlasConnection, AtlasDetail, AtlasEstimate, AtlasExisting, AtlasGateReason, AtlasJob, AtlasStatus } from "../electron.d.ts";
 import { useAppState } from "../fjordranger/appState.ts";
 import { formatSize } from "./usePacks.ts";
 import { go, useTitle } from "./usePage.ts";
@@ -202,9 +202,12 @@ function Atlas() {
   const [estimate, setEstimate] = useState<EstimateState>({ state: "idle" });
   const [confirming, setConfirming] = useState(false);
   const [startError, setStartError] = useState("");
-  const [existing, setExisting] = useState<{ id: string; title: string } | null>(null);
+  // is this area, at this detail, already in the library? (map: null = no)
+  const [existing, setExisting] = useState<{ key: string; map: AtlasExisting | null } | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [view, setView] = useState<AtlasView>({ kind: "overview" });
   const [query, setQuery] = useState("");
-  const [panelOpen, setPanelOpen] = useState(() => window.innerHeight >= 520);
+  const [panelOpen, setPanelOpen] = useState(() => window.innerHeight >= 380);
   const [mapError, setMapError] = useState("");
   const [focusHint, setFocusHint] = useState("");
 
@@ -229,8 +232,15 @@ function Atlas() {
     };
   }, []);
 
+  // the trip pack as it is now: it can change in another tab
   useEffect(() => {
-    if (packParam) window.electron?.packs?.get?.(packParam).then((p) => setPack(p ?? null));
+    if (!packParam) return;
+    const load = () => window.electron?.packs?.get?.(packParam).then((p) => setPack(p ?? null)).catch(() => {});
+    load();
+    return window.electron?.packs?.onChanged?.(load);
+  }, []);
+
+  useEffect(() => {
     window.electron?.library?.list().then((list) => {
       const r = list.filter((i) => i.kind === "route" && i.available && !(i.meta as { error?: string })?.error);
       setRoutes(r);
@@ -268,7 +278,6 @@ function Atlas() {
     setBox(b);
     setConfirming(false);
     setStartError("");
-    setExisting(null);
   }
 
   // a suggested name, until the user writes their own
@@ -307,7 +316,26 @@ function Atlas() {
 
   // the real size, worked out by the map maker from the source (a moment after the area stops changing)
   const busy = job ? ["preparing", "downloading", "verifying", "saving"].includes(job.state) : false;
-  const estimateKey = box && sourceId && !limitError && !drawing ? JSON.stringify([box, detail, sourceId]) : "";
+  const areaKey = box && !limitError && !drawing ? JSON.stringify([box, detail]) : "";
+
+  // first: is it already here? answered from this computer, with or without a connection
+  useEffect(() => {
+    if (!areaKey || !box || busy) return;
+    let live = true;
+    const timer = setTimeout(async () => {
+      const map = await atlas.existing({ bbox: box, detail, packId: pack?.id ?? null }).catch(() => null);
+      if (live) setExisting({ key: areaKey, map });
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [areaKey, busy, status, pack]);
+  const checked = existing !== null && existing.key === areaKey;
+  const saved = checked && !busy ? existing.map : null;
+
+  // only a new area needs a size
+  const estimateKey = areaKey && sourceId && checked && !saved ? JSON.stringify([box, detail, sourceId]) : "";
   const sequence = useRef(0);
   useEffect(() => {
     if (!estimateKey || !box || !sourceId || busy) {
@@ -331,7 +359,7 @@ function Atlas() {
 
   const est = estimate.state === "done" && estimate.result.ok ? estimate.result : null;
   const estError = estimate.state === "done" && !estimate.result.ok ? estimate.result.error ?? "" : est?.error ?? "";
-  const canSave = Boolean(box && est && !est.tooLarge && !est.existing && !limitError && status?.extractor && !busy);
+  const canSave = Boolean(box && est && !est.tooLarge && !limitError && !busy);
 
   async function save() {
     if (!box || !sourceId || !est) return;
@@ -339,9 +367,19 @@ function Atlas() {
     const result = await atlas.start({ bbox: box, detail, sourceId, name: name.trim() || "Atlas map", packId: pack && forPack ? pack.id : null, estimate: est.bytes });
     setConfirming(false);
     if (!result.ok) {
-      setStartError(result.error);
-      if (result.existing) setExisting(result.existing);
+      if (result.existing) setExisting({ key: areaKey, map: result.existing });
+      else setStartError(result.error);
     }
+  }
+
+  /** puts the map that's already here into the trip pack: the same file, not a copy */
+  async function reuse(map: AtlasExisting) {
+    if (!pack) return;
+    setAdding(true);
+    setStartError("");
+    const error = await addToPack(pack.id, map.id);
+    setAdding(false);
+    if (error) setStartError(error);
   }
 
   function pickPlace(p: Place) {
@@ -367,6 +405,22 @@ function Atlas() {
 
   const results = places && query ? findPlaces(places, query) : [];
   const detailInfo = status?.details;
+  const making = Boolean(job && job.state !== "failed" && job.state !== "cancelled");
+  const sourceDate = connection?.dataDate || remote?.dataDate;
+  // next to the save button: what it would save, or why it can't yet
+  const saveHint = !box
+    ? "choose an area first"
+    : limitError
+      ? "adjust the area"
+      : est?.tooLarge
+        ? "too large to save"
+        : est
+          ? `about ${formatSize(est.bytes)}`
+          : !local && connection && !online
+            ? "no connection"
+            : estError
+              ? "can't be saved"
+              : "working out the size";
 
   if (!status) return <main className="flex-1 bg-[#ece8df]" />;
 
@@ -380,6 +434,8 @@ function Atlas() {
           box={busy && job ? job.bbox : box}
           drawing={drawing && !busy}
           route={route ? route.parts ?? [route.line] : null}
+          details={status.local}
+          onView={(v) => setView((old) => (JSON.stringify(old) === JSON.stringify(v) ? old : v))}
           onBox={(b) => !busy && chooseBox(b)}
           onDrawEnd={() => setDrawing(false)}
           onError={setMapError}
@@ -412,8 +468,8 @@ function Atlas() {
 
         {panelOpen && (
           <div className="flex flex-col gap-5 overflow-y-auto px-5 pb-5 pt-2 text-sm">
-            {!status.extractor && <p className={warn}>The map maker in this copy of Fjord Ranger is missing or damaged, so no maps can be made. Reinstalling Fjord Ranger fixes this.</p>}
-            {job && job.state !== "failed" && job.state !== "cancelled" ? (
+            {status.extractorProblem && <p className={warn}>No new maps can be made: {status.extractorProblem}.</p>}
+            {job && making ? (
               <JobView job={job} onDone={() => atlas.dismiss().then(() => chooseBox(null))} />
             ) : (
               <>
@@ -527,7 +583,7 @@ function Atlas() {
                 )}
 
                 {/* where it comes from, how big it is */}
-                {box && !limitError && (
+                {box && !limitError && !saved && (
                   <section className="flex flex-col gap-1.5" aria-label="size" aria-live="polite">
                     <h2 className={heading}>size</h2>
                     {localFits.length > 0 && remote && (
@@ -551,69 +607,73 @@ function Atlas() {
                         <p className={muted}>{est.local ? "no download needed" : `downloads about ${formatSize(est.download)}`}</p>
                       </>
                     )}
-                    {estError && <p className={warn}>{estError}</p>}
-                    {est?.existing && (
-                      <p className={muted}>
-                        this area is already saved as{" "}
-                        <button type="button" onClick={() => go(`fjord://maps?item=${est.existing!.id}`)} className={textButton}>
-                          {est.existing.title}
-                        </button>
-                      </p>
-                    )}
+                    {estError && estError !== status.extractorProblem && <p className={warn}>{estError}</p>}
                     {!local && !online && connection && (
                       <p className={`flex items-start gap-1.5 ${warn}`}>
                         <WifiOff size={14} className="mt-0.5 shrink-0" aria-hidden /> {connection.error || "you're offline. Atlas needs a connection to make a map from the online source"}
                       </p>
                     )}
                     <p className={faint}>
-                      {local ? `from ${local.title}${local.dataDate ? `, data from ${dateText(local.dataDate)}` : ""}` : remote ? `OpenStreetMap data via Protomaps, from ${dateText(remote.dataDate)}` : ""}
+                      {local ? `from ${local.title}${local.dataDate ? `, data from ${dateText(local.dataDate)}` : ""}` : remote ? `OpenStreetMap data via Protomaps, from ${dateText(sourceDate)}` : ""}
                     </p>
                   </section>
                 )}
 
-                {/* save */}
-                {box && !limitError && (
-                  <section className="flex flex-col gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
-                    {pack && (
-                      <label className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-                        <input type="checkbox" checked={forPack} onChange={(e) => setForPack(e.target.checked)} className="accent-(--accent)" />
-                        add it to {pack.name}
-                      </label>
-                    )}
-                    {confirming && est ? (
-                      <div className="flex flex-col gap-3">
-                        <p>
-                          Save {name.trim() || "this map"} offline? It's about {formatSize(est.bytes)}
-                          {est.local ? "." : `, and downloads about ${formatSize(est.download)} from ${remote?.provider || "the map source"}.`}
-                        </p>
-                        <div className="flex items-center gap-4">
-                          <button type="button" onClick={save} className={primary} autoFocus>
-                            Save
-                          </button>
-                          <button type="button" onClick={() => setConfirming(false)} className={quietButton}>
-                            back
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button type="button" onClick={() => setConfirming(true)} disabled={!canSave} className={`${primary} self-start`}>
-                        Save area offline
-                      </button>
-                    )}
-                    {startError && <p className={warn}>{startError}</p>}
-                    {existing && (
-                      <button type="button" onClick={() => go(`fjord://maps?item=${existing.id}`)} className={`${textButton} self-start`}>
-                        open {existing.title}
-                      </button>
-                    )}
-                  </section>
-                )}
               </>
             )}
-            {mapError && <p className={faint}>part of the overview couldn't be drawn</p>}
+            {mapError && <p className={faint}>part of the map preview couldn't be drawn</p>}
           </div>
         )}
+
+        {/* the main action: always in view, however small the window or long the panel */}
+        {!making && (
+          <section className="flex shrink-0 flex-col gap-3 border-t border-slate-100 px-5 py-4 text-sm dark:border-slate-800" aria-label={saved ? "saved map" : "save"}>
+            {saved ? (
+              <SavedMap map={saved} pack={pack} adding={adding} onAdd={() => reuse(saved)} />
+            ) : confirming && est ? (
+              <>
+                <p>
+                  Save {name.trim() || "this map"} offline? It's about {formatSize(est.bytes)}
+                  {est.local ? "." : `, and downloads about ${formatSize(est.download)} from ${remote?.provider || "the map source"}.`}
+                </p>
+                <div className="flex items-center gap-4">
+                  <button type="button" onClick={save} className={primary} autoFocus>
+                    Save
+                  </button>
+                  <button type="button" onClick={() => setConfirming(false)} className={quietButton}>
+                    back
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                {pack && box && (
+                  <label className="flex min-w-0 items-center gap-2 text-slate-600 dark:text-slate-300">
+                    <input type="checkbox" checked={forPack} onChange={(e) => setForPack(e.target.checked)} className="shrink-0 accent-(--accent)" />
+                    <span className="truncate">add it to {pack.name}</span>
+                  </label>
+                )}
+                <div className="flex items-center gap-3">
+                  <button type="button" onClick={() => setConfirming(true)} disabled={!canSave} className={`${primary} shrink-0`}>
+                    Save area offline
+                  </button>
+                  <span className={`min-w-0 text-xs ${muted}`} aria-live="polite">
+                    {saveHint}
+                  </span>
+                </div>
+              </>
+            )}
+            {startError && <p className={warn}>{startError}</p>}
+          </section>
+        )}
       </aside>
+
+      {/* the overview has no streets or paths: say so where that starts to matter */}
+      {status.overview && view.kind !== "overview" && !making && (
+        <p className="pointer-events-none absolute right-4 top-4 z-10 max-w-[min(24rem,calc(100%-25rem))] rounded-2xl bg-white/85 px-3.5 py-1.5 text-xs text-slate-600" role="status">
+          {view.kind === "rough" ? "rough overview. the saved map has streets and paths" : `drawn from ${view.title}`}
+        </p>
+      )}
 
       <div className="absolute bottom-10 right-4 z-10 flex flex-col gap-2">
         <button type="button" onClick={() => handle.current?.zoomIn()} aria-label="zoom in" title="zoom in" className={control}>
@@ -626,7 +686,7 @@ function Atlas() {
 
       {/* what this map is, and its credits (openstreetmap's odbl asks for them) */}
       <p className="absolute bottom-2 right-4 z-10 max-w-[calc(100%-2rem)] truncate rounded-full bg-white/85 px-3 py-0.5 text-[11px] text-slate-600">
-        {status.overview ? "overview map, the saved map has the detail · " : ""}
+        {status.overview ? "overview map · " : ""}
         <a href="https://www.openstreetmap.org/copyright" className="hover:underline">
           © OpenStreetMap contributors
         </a>
@@ -640,6 +700,105 @@ function Atlas() {
         </a>
       </p>
     </main>
+  );
+}
+
+/** adds a library map to a trip pack and checks that it's really in it; returns what went wrong, or "" */
+async function addToPack(packId: string, itemId: string) {
+  const pack = await window.electron?.packs?.addItems?.(packId, [itemId]).catch(() => null);
+  if (!pack) return "the trip pack no longer exists";
+  return pack.items.includes(itemId) ? "" : "the map is no longer in the library";
+}
+
+/** the chosen area is already on this computer: use that map instead of making it again */
+function SavedMap({ map, pack, adding, onAdd }: { map: AtlasExisting; pack: TripPack | null; adding: boolean; onAdd: () => void }) {
+  const inPack = pack?.items.includes(map.id) ?? false;
+  const open = () => go(`fjord://maps?item=${map.id}${inPack && pack ? `&pack=${pack.id}` : ""}`);
+  return (
+    <>
+      <div className="flex flex-col gap-0.5" role="status">
+        <p className="[overflow-wrap:anywhere]">{inPack ? `${map.title} is in ${pack!.name}` : `already saved as ${map.title}`}</p>
+        <p className={faint}>{[formatSize(map.size), map.dataDate && `data from ${dateText(map.dataDate)}`].filter(Boolean).join(", ")}</p>
+      </div>
+      {!pack ? (
+        <>
+          <button type="button" onClick={open} className={`${primary} self-start`}>
+            Open map
+          </button>
+          <PackPicker key={map.id} itemId={map.id} title={map.title} />
+        </>
+      ) : inPack ? (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" onClick={() => go(`fjord://packs/${pack.id}`)} className={`${primary} max-w-full truncate`}>
+            Open {pack.name}
+          </button>
+          <button type="button" onClick={open} className={textButton}>
+            open map
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button type="button" onClick={onAdd} disabled={adding} className={`${primary} max-w-full truncate`}>
+            Add to {pack.name}
+          </button>
+          <button type="button" onClick={open} className={textButton}>
+            open map
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** puts a library map into a trip pack chosen here, or a new one */
+function PackPicker({ itemId, title, onAdded }: { itemId: string; title: string; onAdded?: (pack: { id: string; name: string }) => void }) {
+  const [packs, setPacks] = useState<TripPack[]>([]);
+  const [choice, setChoice] = useState("");
+  const [newName, setNewName] = useState("");
+  const [error, setError] = useState("");
+  const [added, setAdded] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    window.electron?.packs?.list().then((list) => setPacks(list ?? []));
+  }, []);
+
+  async function add() {
+    setError("");
+    let pack = packs.find((p) => p.id === choice) ?? null;
+    if (choice === "new") pack = (await window.electron?.packs?.create?.({ name: newName.trim() || title })) ?? null;
+    if (!pack) return setError(choice === "new" ? "the pack couldn't be made" : "the trip pack no longer exists");
+    const problem = await addToPack(pack.id, itemId);
+    if (problem) return setError(problem);
+    setAdded({ id: pack.id, name: pack.name });
+    onAdded?.({ id: pack.id, name: pack.name });
+  }
+
+  if (added) {
+    return (
+      <button type="button" onClick={() => go(`fjord://packs/${added.id}`)} className={`${textButton} max-w-full self-start truncate`}>
+        added to {added.name}
+      </button>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <select value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="add to a trip pack" className={`${field} min-w-0 flex-1`}>
+          <option value="">add to a trip pack…</option>
+          {packs.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+          <option value="new">new trip pack…</option>
+        </select>
+        <button type="button" onClick={add} disabled={!choice} className={`${textButton} shrink-0`}>
+          add
+        </button>
+      </div>
+      {choice === "new" && <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder={title} aria-label="name of the new trip pack" maxLength={80} className={field} />}
+      {error && <p className={warn}>{error}</p>}
+    </div>
   );
 }
 
@@ -660,17 +819,9 @@ const STEPS: Record<string, string> = { preparing: "preparing", downloading: "do
 
 function JobView({ job, onDone }: { job: AtlasJob; onDone: () => void }) {
   const atlas = window.electron!.atlas!;
-  const [packs, setPacks] = useState<TripPack[]>([]);
-  const [packChoice, setPackChoice] = useState("");
-  const [newPack, setNewPack] = useState("");
   const [addedHere, setAdded] = useState<{ id: string; name: string } | null>(null);
   // added to a pack: the one it was made for, or one chosen here
   const added = addedHere ?? job.result?.packAdded ?? null;
-  const [addError, setAddError] = useState("");
-
-  useEffect(() => {
-    if (job.state === "saved") window.electron?.packs?.list().then((list) => setPacks(list ?? []));
-  }, [job.state]);
 
   if (job.state !== "saved" || !job.result) {
     return (
@@ -697,22 +848,6 @@ function JobView({ job, onDone }: { job: AtlasJob; onDone: () => void }) {
   }
 
   const r = job.result;
-  async function addTo() {
-    setAddError("");
-    let id = packChoice;
-    let name = packs.find((p) => p.id === id)?.name ?? "";
-    if (packChoice === "new") {
-      const created = await window.electron?.packs?.create?.({ name: newPack.trim() || r.title });
-      if (!created) return setAddError("the pack couldn't be made");
-      id = created.id;
-      name = created.name;
-    }
-    if (!id) return;
-    const result = await window.electron?.packs?.addItems?.(id, [r.itemId]);
-    if (!result) return setAddError("the map couldn't be added to the pack");
-    setAdded({ id, name });
-  }
-
   return (
     <section className="flex flex-col gap-4" aria-live="polite" aria-label="map saved">
       <div className="flex flex-col gap-1">
@@ -749,22 +884,7 @@ function JobView({ job, onDone }: { job: AtlasJob; onDone: () => void }) {
       ) : (
         <div className="flex flex-col gap-2">
           <p className={muted}>it's in the offline library.</p>
-          <div className="flex items-center gap-3">
-            <select value={packChoice} onChange={(e) => setPackChoice(e.target.value)} aria-label="add to a trip pack" className={`${field} min-w-0 flex-1`}>
-              <option value="">add to a trip pack…</option>
-              {packs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-              <option value="new">new trip pack…</option>
-            </select>
-            <button type="button" onClick={addTo} disabled={!packChoice} className={`${textButton} shrink-0`}>
-              add
-            </button>
-          </div>
-          {packChoice === "new" && <input value={newPack} onChange={(e) => setNewPack(e.target.value)} placeholder={r.title} aria-label="name of the new trip pack" maxLength={80} className={field} />}
-          {addError && <p className={warn}>{addError}</p>}
+          <PackPicker itemId={r.itemId} title={r.title} onAdded={setAdded} />
         </div>
       )}
       <button type="button" onClick={onDone} className={`${quietButton} self-start`}>

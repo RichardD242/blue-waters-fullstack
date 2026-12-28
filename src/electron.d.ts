@@ -134,15 +134,27 @@ export interface AtlasConnection {
   ok: boolean;
   state: "online" | "offline" | "unreachable" | "no-ranges" | "provider" | "refused" | "none";
   error?: string;
+  /** the date of the map data in the source right now, read from the source itself */
+  dataDate?: string;
+}
+
+/** a map of exactly the chosen area and detail that's already in the library */
+export interface AtlasExisting {
+  id: string;
+  title: string;
+  size: number;
+  dataDate: string;
 }
 
 export interface AtlasStatus {
   extractor: boolean;
+  /** why no maps can be made here (missing, damaged, blocked by the system), or "" */
+  extractorProblem: string;
   overview: boolean;
   overviewInfo: { maxzoom: number; dataDate: string; attribution: string };
   online: boolean;
   sources: { id: string; name: string; provider: string; dataDate: string; attribution: string; license: string; maxzoom: number }[];
-  local: { id: string; title: string; bounds: AtlasBox; maxzoom: number; dataDate: string }[];
+  local: { id: string; itemId: string; title: string; bounds: AtlasBox; maxzoom: number; dataDate: string }[];
   defaultSource: string | null;
   details: Record<AtlasDetail, { maxzoom: number; maxAreaKm2: number }>;
   maxBytes: number;
@@ -162,9 +174,8 @@ export type AtlasEstimate =
       tooLarge: boolean;
       limit: number;
       error?: string;
-      existing: { id: string; title: string } | null;
     }
-  | { ok: false; error?: string; tooLarge?: boolean; busy?: boolean; superseded?: boolean; connection?: AtlasConnection["state"] };
+  | { ok: false; error?: string; existing?: AtlasExisting; tooLarge?: boolean; busy?: boolean; superseded?: boolean; connection?: AtlasConnection["state"] };
 
 export interface AtlasJob {
   id: string;
@@ -241,8 +252,10 @@ export interface ElectronBridge {
     status: () => Promise<AtlasStatus>;
     connection: () => Promise<AtlasConnection>;
     overview: (offset: number, length: number) => Promise<Uint8Array>;
+    /** answered from this computer: needs no connection and no map maker */
+    existing: (request: Pick<AtlasRequest, "bbox" | "detail" | "packId">) => Promise<AtlasExisting | null>;
     estimate: (request: AtlasRequest) => Promise<AtlasEstimate>;
-    start: (request: AtlasRequest) => Promise<{ ok: true; id: string } | { ok: false; error: string; tooLarge?: boolean; existing?: { id: string; title: string } }>;
+    start: (request: AtlasRequest) => Promise<{ ok: true; id: string } | { ok: false; error: string; tooLarge?: boolean; existing?: AtlasExisting }>;
     cancel: () => Promise<boolean>;
     dismiss: () => Promise<void>;
     onChanged: (callback: (job: AtlasJob | null) => void) => Unsubscribe;

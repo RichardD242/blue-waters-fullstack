@@ -711,7 +711,8 @@ handle("atlas:open-normal", ["fjord"], (event) => {
 atlasHandle("atlas:status", () => atlas.status());
 atlasHandle("atlas:connection", () => atlas.connection());
 atlasHandle("atlas:overview", async (_event, offset, length) => new Uint8Array(await atlas.readOverview(offset, length)));
-atlasHandle("atlas:estimate", (_event, request) => atlas.estimate(request ?? {}));
+atlasHandle("atlas:existing", (_event, request) => atlas.existing(request ?? {}, { packs }));
+atlasHandle("atlas:estimate", (_event, request) => atlas.estimate(request ?? {}, { packs }));
 // checks the request and starts the job; the page follows it through "atlas:changed"
 atlasHandle("atlas:start", (_event, request) => atlas.start(request ?? {}, { packs }));
 atlasHandle("atlas:cancel", () => atlas.cancel());

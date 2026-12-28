@@ -137,6 +137,7 @@ if (window.location.protocol === "fjord:") {
             status: () => ipcRenderer.invoke("atlas:status"),
             connection: () => ipcRenderer.invoke("atlas:connection"),
             overview: (offset, length) => ipcRenderer.invoke("atlas:overview", Number(offset), Number(length)),
+            existing: (request) => ipcRenderer.invoke("atlas:existing", atlasRequest(request)),
             estimate: (request) => ipcRenderer.invoke("atlas:estimate", atlasRequest(request)),
             start: (request) => ipcRenderer.invoke("atlas:start", atlasRequest(request)),
             cancel: () => ipcRenderer.invoke("atlas:cancel"),
