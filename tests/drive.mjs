@@ -44,6 +44,7 @@ async function connect(url) {
   ws.onmessage = ({ data }) => {
     const message = JSON.parse(data);
     if (!message.id) return void events.push(message);
+    if (!pending.has(message.id)) return;
     const { resolve, reject } = pending.get(message.id);
     pending.delete(message.id);
     if (message.error) reject(new Error(message.error.message));
@@ -52,7 +53,9 @@ async function connect(url) {
   ws.onclose = () => pending.forEach(({ reject }) => reject(new Error("closed")));
   const send = (method, params = {}) =>
     new Promise((resolve, reject) => {
-      pending.set(++id, { resolve, reject });
+      const mine = ++id;
+      const timer = setTimeout(() => pending.delete(mine) && reject(new Error(`no answer: ${method} ${String(params.expression ?? "").slice(0, 120)}`)), 45_000);
+      pending.set(mine, { resolve: (v) => (clearTimeout(timer), resolve(v)), reject: (e) => (clearTimeout(timer), reject(e)) });
       ws.send(JSON.stringify({ id, method, params }));
     });
   /** runs a function there and returns its (awaited) result */
@@ -62,6 +65,36 @@ async function connect(url) {
     return r.result.value;
   };
   return { send, run, events, close: () => ws.close() };
+}
+
+/** adds what a person does with a page */
+function helpers(page) {
+  page.size = (width, height) => page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  page.shot = async (file) => fs.writeFileSync(file, Buffer.from((await page.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
+  page.text = () => page.run(() => document.body.innerText);
+  page.click = (label) =>
+    until(`button "${label}"`, () =>
+      page.run((l) => {
+        const el = [...document.querySelectorAll("button, a, input[type=radio]")].find((b) => !b.disabled && (b.innerText?.trim().startsWith(l) || b.getAttribute("aria-label") === l || b.value === l));
+        el?.click();
+        return Boolean(el);
+      }, label),
+    );
+  page.fill = (label, value) =>
+    page.run(
+      (l, v) => {
+        const el = document.querySelector(`input[aria-label="${l}"], select[aria-label="${l}"]`);
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
+        el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+      },
+      label,
+      value,
+    );
+  /** a real key press, with the modifiers it needs (1 alt, 2 ctrl, 8 shift) */
+  page.key = async (key, { code = key, vk = 0, modifiers = 0 } = {}) => {
+    for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: vk, modifiers });
+  };
+  return page;
 }
 
 /** a profile that is past the welcome screens, in offroad mode */
@@ -90,6 +123,33 @@ export async function launch(exe, { profile, env = {}, args = [] }) {
   const app = {
     pid: child.pid,
     main,
+    /** what a page looks like from outside: click, fill, read, photograph */
+    async attach(target) {
+      const page = helpers(await connect(target.webSocketDebuggerUrl));
+      await page.send("Page.enable");
+      await page.send("Runtime.enable");
+      return page;
+    },
+    /** the window itself: tab bar and toolbar */
+    async window() {
+      return app.attach(await until("the window", async () => (await targets(pagePort)).find((t) => /^file:.*index\.html/.test(t.url))));
+    },
+    /** a page that's open in some tab, by the start of its address (or a test of its target) */
+    async tab(match) {
+      const is = typeof match === "function" ? match : (t) => t.url.startsWith(match);
+      return app.attach(await until(`a tab with ${match}`, async () => (await targets(pagePort)).find((t) => t.type === "page" && is(t))));
+    },
+    /** no network at all, for every session chromium has here, and the app is told so like by windows */
+    network: (on) =>
+      main.run(async (online) => {
+        const { app, net, session, webContents } = process.mainModule.require("electron");
+        await app.whenReady();
+        globalThis.realIsOnline ??= net.isOnline;
+        net.isOnline = online ? globalThis.realIsOnline : () => false;
+        const all = new Set([...["bluewaters", "whitehighlands", "offroad"].map((p) => session.fromPartition(`persist:${p}`)), ...webContents.getAllWebContents().map((c) => c.session)]);
+        for (const s of all) online ? s.disableNetworkEmulation() : s.enableNetworkEmulation({ offline: true });
+        return all.size;
+      }, on),
     /** the first tab, opened at an address */
     async open(url) {
       const tab = await until("a tab", find("fjord://"));
@@ -100,29 +160,20 @@ export async function launch(exe, { profile, env = {}, args = [] }) {
       if (!tab.url.startsWith(url)) await page.run((u) => void window.electron.page.navigate(u), url).catch(() => {});
       const plain = (u) => u.replace(/^(fjord:\/\/[a-z]+)\//, "$1");
       await until(url, async () => plain(await page.run(() => window.location.href)).startsWith(plain(url)));
-      page.size = (width, height) => page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-      page.shot = async (file) => fs.writeFileSync(file, Buffer.from((await page.send("Page.captureScreenshot", { format: "png" })).data, "base64"));
-      page.text = () => page.run(() => document.body.innerText);
-      page.click = (label) =>
-        until(`button "${label}"`, () =>
-          page.run((l) => {
-            const el = [...document.querySelectorAll("button, a, input[type=radio]")].find((b) => !b.disabled && (b.innerText?.trim().startsWith(l) || b.getAttribute("aria-label") === l || b.value === l));
-            el?.click();
-            return Boolean(el);
-          }, label),
-        );
-      page.fill = (label, value) =>
-        page.run(
-          (l, v) => {
-            const el = document.querySelector(`input[aria-label="${l}"], select[aria-label="${l}"]`);
-            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, v);
-            el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
-          },
-          label,
-          value,
-        );
-      return page;
+      return helpers(page);
     },
+    /** a shortcut pressed in the page at this address, by the same way as the real keyboard (shortcuts listen there) */
+    press: (url, keyCode, modifiers = []) =>
+      main.run(
+        (u, k, m) => {
+          const page = process.mainModule.require("electron").webContents.getAllWebContents().find((c) => c.getURL().startsWith(u));
+          page.focus();
+          for (const type of ["keyDown", "keyUp"]) page.sendInputEvent({ type, keyCode: k, modifiers: m });
+        },
+        url,
+        keyCode,
+        modifiers,
+      ),
     /** what the next system file dialogs answer */
     dialogs: (save, open) =>
       main.run(
@@ -138,8 +189,12 @@ export async function launch(exe, { profile, env = {}, args = [] }) {
     async quit() {
       await main.run(() => void setTimeout(() => process.mainModule.require("electron").app.quit(), 200)).catch(() => {});
       main.close(); // node waits for its debugger to leave before it ends
-      const done = await Promise.race([exited.then(() => true), sleep(8000).then(() => false)]);
-      if (!done && process.platform === "win32") execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+      const done = await Promise.race([exited.then(() => true), sleep(20_000).then(() => false)]);
+      if (!done && process.platform === "win32") {
+        try {
+          execFileSync("taskkill", ["/pid", String(child.pid), "/t", "/f"], { stdio: "ignore" });
+        } catch {} // it ended in this very moment
+      }
       return done;
     },
   };
