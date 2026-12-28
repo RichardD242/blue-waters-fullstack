@@ -65,7 +65,7 @@ export default function HomeView({
       />
       <div className="flex flex-col items-center gap-5">
         {!isPrivate && theme.logo && (
-          <p className="text-lg text-slate-400 dark:text-slate-500">
+          <p className="text-lg text-slate-500 dark:text-slate-400">
             {greeting().toLowerCase()}
             {name ? `, ${name}` : ""}
           </p>
@@ -97,7 +97,7 @@ export default function HomeView({
         )}
       </div>
       {theme.tagline && (
-        <p className="text-lg text-slate-400 dark:text-slate-500" style={{ marginTop: "calc(1rem - var(--home-gap))" }}>
+        <p className="text-lg text-slate-500 dark:text-slate-400" style={{ marginTop: "calc(1rem - var(--home-gap))" }}>
           {theme.tagline}
         </p>
       )}

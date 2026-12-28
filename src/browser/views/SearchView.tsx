@@ -80,7 +80,7 @@ export default function SearchView({
       {bookmarksOpen && !military && <BookmarksPanel bookmarks={bookmarks} onOpen={onOpenUrl} onRemove={onToggleBookmark} />}
 
       {!response && (
-        <p className="flex items-center gap-2 pt-10 text-slate-400 dark:text-slate-500">
+        <p className="flex items-center gap-2 pt-10 text-slate-500 dark:text-slate-400">
           <Loader2 size={16} className="animate-spin" />
           searching
         </p>
@@ -89,19 +89,19 @@ export default function SearchView({
         <h1 className="w-full max-w-2xl break-words px-4 pt-8 font-serif text-3xl text-slate-900 dark:text-slate-100">{query}</h1>
       )}
       {response && results.length > 0 && (
-        <p className="w-full max-w-2xl px-4 pt-1 text-sm text-slate-400 dark:text-slate-500">
+        <p className="w-full max-w-2xl px-4 pt-1 text-sm text-slate-500 dark:text-slate-400">
           {results.length} {results.length === 1 ? "result" : "results"} on this device
           {!online && ", you're offline"}
         </p>
       )}
       {response && !query && (
-        <div className="flex max-w-md flex-col items-center gap-2 px-4 pt-16 text-center text-slate-400 dark:text-slate-500">
+        <div className="flex max-w-md flex-col items-center gap-2 px-4 pt-16 text-center text-slate-500 dark:text-slate-400">
           <p>type in the address bar to search your saved pages, documents, notes, maps, bookmarks and history.</p>
           <p className="text-sm">it all stays on this computer.</p>
         </div>
       )}
       {response && query && results.length === 0 && (
-        <div className="flex flex-col items-center gap-3 pt-10 text-center text-slate-400 dark:text-slate-500">
+        <div className="flex flex-col items-center gap-3 pt-10 text-center text-slate-500 dark:text-slate-400">
           <p>nothing on this device matches "{query}"</p>
           {online ? (
             <button type="button" onClick={onSearchWeb} className="text-(--accent) hover:underline">

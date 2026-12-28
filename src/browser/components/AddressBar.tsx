@@ -91,7 +91,7 @@ export default function AddressBar({ value, security, onSiteInfo, zoom = 1, onRe
               onClick={(event) => onSiteInfo(event.currentTarget.getBoundingClientRect())}
               aria-label={security === "secure" ? "site information, secure connection" : security === "mixed" ? "site information, not fully secure" : "site information, not secure"}
               title={security === "secure" ? "secure connection" : security === "mixed" ? "not fully secure" : "not secure"}
-              className={`absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-slate-700 ${security === "secure" ? "text-slate-400 dark:text-slate-500" : "text-amber-600 dark:text-amber-400"}`}
+              className={`absolute left-3 top-1/2 z-10 -translate-y-1/2 rounded-full p-1 transition-colors duration-150 hover:bg-slate-100 dark:hover:bg-slate-700 ${security === "secure" ? "text-slate-500 dark:text-slate-400" : "text-amber-600 dark:text-amber-400"}`}
             >
               {security === "secure" ? <Lock size={14} /> : <TriangleAlert size={14} />}
             </button>
@@ -124,7 +124,7 @@ export default function AddressBar({ value, security, onSiteInfo, zoom = 1, onRe
             autoComplete="off"
             aria-label="address and search bar"
             placeholder="search or enter website"
-            className={`${zoomed ? "pr-20" : "pr-5"} w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-300 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500`}
+            className={`${zoomed ? "pr-20" : "pr-5"} w-full rounded-full border border-slate-200 bg-white py-2.5 pl-10 text-sm text-slate-700 shadow-sm outline-none transition-shadow duration-150 placeholder:text-slate-400 focus:border-(--accent) focus:ring-4 focus:ring-(--accent)/10 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500`}
           />
           {zoomed && (
             <button

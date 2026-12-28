@@ -45,9 +45,9 @@ export default function BookmarksView({ bookmarks, canEdit, onOpen, onRemove, on
       </div>
 
       {!canEdit ? (
-        <p className="text-sm text-slate-400 dark:text-slate-500">private mode keeps no bookmarks</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">private mode keeps no bookmarks</p>
       ) : bookmarks.length === 0 ? (
-        <p className="max-w-sm text-center text-sm text-slate-400 dark:text-slate-500">
+        <p className="max-w-sm text-center text-sm text-slate-500 dark:text-slate-400">
           nothing saved yet. press the star next to the address bar, or import bookmarks from another browser
         </p>
       ) : (
@@ -77,7 +77,7 @@ export default function BookmarksView({ bookmarks, canEdit, onOpen, onRemove, on
                           <button type="submit" className="text-sm text-(--accent) hover:underline">
                             save
                           </button>
-                          <button type="button" onClick={() => setEditing(null)} className="text-sm text-slate-400 hover:underline">
+                          <button type="button" onClick={() => setEditing(null)} className="text-sm text-slate-500 hover:underline dark:text-slate-400">
                             cancel
                           </button>
                         </form>
@@ -94,14 +94,14 @@ export default function BookmarksView({ bookmarks, canEdit, onOpen, onRemove, on
                             >
                               {bookmark.title}
                             </a>
-                            <p className="truncate text-sm text-slate-400 dark:text-slate-500">{bookmark.url}</p>
+                            <p className="truncate text-sm text-slate-500 dark:text-slate-400">{bookmark.url}</p>
                           </div>
                           {confirm === bookmark.url ? (
                             <span className="flex shrink-0 items-center gap-3 text-sm">
                               <button type="button" onClick={() => onRemove(bookmark)} className="text-red-500 hover:underline">
                                 remove
                               </button>
-                              <button type="button" onClick={() => setConfirm(null)} className="text-slate-400 hover:underline">
+                              <button type="button" onClick={() => setConfirm(null)} className="text-slate-500 hover:underline dark:text-slate-400">
                                 keep
                               </button>
                             </span>
@@ -114,7 +114,7 @@ export default function BookmarksView({ bookmarks, canEdit, onOpen, onRemove, on
                                   setDraft({ title: bookmark.title, folder: bookmark.folder ?? "" });
                                   setEditing(bookmark.url);
                                 }}
-                                className="text-slate-300 transition-colors duration-150 hover:text-(--accent) dark:text-slate-600"
+                                className="text-slate-400 transition-colors duration-150 hover:text-(--accent) dark:text-slate-500"
                               >
                                 <Pencil size={16} />
                               </button>
@@ -122,7 +122,7 @@ export default function BookmarksView({ bookmarks, canEdit, onOpen, onRemove, on
                                 type="button"
                                 aria-label="remove bookmark"
                                 onClick={() => setConfirm(bookmark.url)}
-                                className="text-slate-300 transition-colors duration-150 hover:text-red-500 dark:text-slate-600"
+                                className="text-slate-400 transition-colors duration-150 hover:text-red-500 dark:text-slate-500"
                               >
                                 <Trash2 size={16} />
                               </button>

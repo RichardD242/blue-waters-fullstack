@@ -57,9 +57,9 @@ export default function FindBar({ tabId, onClose, focusKey, step }: FindBarProps
           spellCheck={false}
           aria-label="find on page"
           placeholder="find on page"
-          className={`min-w-0 flex-1 rounded-full border bg-white px-4 py-1.5 text-sm text-slate-700 outline-none transition-colors duration-150 placeholder:text-slate-300 focus:border-(--accent) dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 ${none ? "border-red-300 dark:border-red-500/60" : "border-slate-200 dark:border-slate-700"}`}
+          className={`min-w-0 flex-1 rounded-full border bg-white px-4 py-1.5 text-sm text-slate-700 outline-none transition-colors duration-150 placeholder:text-slate-400 focus:border-(--accent) dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500 ${none ? "border-red-300 dark:border-red-500/60" : "border-slate-200 dark:border-slate-700"}`}
         />
-        <span className="w-20 shrink-0 text-center text-xs tabular-nums text-slate-400 dark:text-slate-500" aria-live="polite">
+        <span className="w-20 shrink-0 text-center text-xs tabular-nums text-slate-500 dark:text-slate-400" aria-live="polite">
           {text && result ? (result.matches === 0 ? "no matches" : `${result.active} of ${result.matches}`) : ""}
         </span>
         <button

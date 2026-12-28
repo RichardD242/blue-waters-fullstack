@@ -10,7 +10,7 @@ export default function BookmarksPanel({ bookmarks, onOpen, onRemove }: Bookmark
   return (
     <div className="w-full max-w-2xl border-b border-slate-100 bg-slate-50 px-4 py-6 dark:border-slate-800 dark:bg-slate-800/60">
       {bookmarks.length === 0 ? (
-        <p className="text-sm text-slate-400 dark:text-slate-500">nothing saved yet star a result to keep it here</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">nothing saved yet star a result to keep it here</p>
       ) : (
         <ul className="space-y-1">
           {bookmarks.map((bookmark) => (
@@ -29,12 +29,12 @@ export default function BookmarksPanel({ bookmarks, onOpen, onRemove }: Bookmark
                 >
                   {bookmark.title}
                 </a>
-                <p className="truncate text-sm text-slate-400 dark:text-slate-500">{bookmark.url}</p>
+                <p className="truncate text-sm text-slate-500 dark:text-slate-400">{bookmark.url}</p>
               </div>
               <button
                 type="button"
                 onClick={() => onRemove(bookmark)}
-                className="shrink-0 text-sm text-slate-300 transition-colors duration-150 hover:text-(--accent) dark:text-slate-600"
+                className="shrink-0 text-sm text-slate-400 transition-colors duration-150 hover:text-(--accent) dark:text-slate-500"
               >
                 remove
               </button>

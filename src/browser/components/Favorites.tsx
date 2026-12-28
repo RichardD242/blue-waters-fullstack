@@ -57,7 +57,7 @@ export default function Favorites() {
   }
 
   const field =
-    "min-w-0 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-sm text-slate-700 outline-none transition-colors duration-150 placeholder:text-slate-300 focus:border-(--accent) dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500";
+    "min-w-0 rounded-full border border-slate-200 bg-white px-4 py-1.5 text-sm text-slate-700 outline-none transition-colors duration-150 placeholder:text-slate-400 focus:border-(--accent) dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500";
 
   return (
     <div className="flex w-full max-w-3xl flex-col items-center gap-3" style={{ marginTop: "calc(2rem - var(--home-gap, 3.5rem))" }}>
@@ -73,7 +73,7 @@ export default function Favorites() {
                 onClick={() => save(list.filter((x) => x.url !== f.url))}
                 aria-label={`remove ${f.title} from favorites`}
                 title="remove"
-                className="ml-1 rounded-full p-0.5 text-slate-300 opacity-0 transition-opacity duration-150 hover:text-slate-600 focus-visible:opacity-100 group-hover:opacity-100 dark:text-slate-600 dark:hover:text-slate-300"
+                className="ml-1 rounded-full p-0.5 text-slate-400 opacity-0 transition-opacity duration-150 hover:text-slate-600 focus-visible:opacity-100 group-hover:opacity-100 dark:text-slate-600 dark:hover:text-slate-300"
               >
                 <X size={11} />
               </button>

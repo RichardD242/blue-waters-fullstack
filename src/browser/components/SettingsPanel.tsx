@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { Settings, X } from "lucide-react";
 import type { LockControls } from "../../fjordranger/hooks/useLock.ts";
@@ -53,7 +53,7 @@ function Row({ label, description, children }: { label: string; description?: st
     <div className="flex flex-wrap items-center justify-between gap-4">
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-slate-700 dark:text-slate-200">{label}</p>
-        {description && <p className="mt-0.5 text-sm text-slate-400 dark:text-slate-500">{description}</p>}
+        {description && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{description}</p>}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">{children}</div>
     </div>
@@ -72,6 +72,7 @@ export default function SettingsPanel({
   onClearName,
 }: SettingsPanelProps) {
   const [open, setOpen] = useState(defaultOpen);
+  const panel = useRef<HTMLDivElement>(null);
   const appState = useAppState();
   const [version, setVersion] = useState("");
   useEffect(() => {
@@ -117,9 +118,24 @@ export default function SettingsPanel({
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    // the keyboard goes into the dialog, stays there, and returns to where it was
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    panel.current?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") return close();
+      if (event.key !== "Tab" || !panel.current) return;
+      const stops = [...panel.current.querySelectorAll<HTMLElement>("button, input, select, textarea, a[href]")].filter((e) => !e.matches(":disabled") && e.offsetParent);
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      if (event.shiftKey ? at <= 0 : at === stops.length - 1) {
+        event.preventDefault();
+        stops[event.shiftKey ? stops.length - 1 : 0]?.focus();
+      }
+    };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      before?.focus();
+    };
   }, [open]);
 
   function close() {
@@ -169,10 +185,12 @@ export default function SettingsPanel({
           onMouseDown={(event) => event.target === event.currentTarget && close()}
         >
           <div
+            ref={panel}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-label="settings"
-            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
+            className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl outline-none border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900"
           >
             <header className="flex items-center justify-between border-b border-slate-100 px-8 py-5 dark:border-slate-800">
               <div>
@@ -304,7 +322,7 @@ export default function SettingsPanel({
                 <Row label="From Chrome">
                   <ChromeImport defaultEnvironment={appEnvironment ?? "blue-waters"} compact />
                 </Row>
-                <p className="text-right text-sm text-slate-400 dark:text-slate-500">other browsers: export their bookmarks as a file and import it on the bookmarks page</p>
+                <p className="text-right text-sm text-slate-500 dark:text-slate-400">other browsers: export their bookmarks as a file and import it on the bookmarks page</p>
               </Section>
 
               <Section title="Downloads">
@@ -397,7 +415,7 @@ export default function SettingsPanel({
                     );
                   })}
                 </div>
-                <p className="text-sm text-slate-400 dark:text-slate-500">
+                <p className="text-sm text-slate-500 dark:text-slate-400">
                   private mode keeps no history, tabs or cookies on this computer. websites and your network can still see what you do online.
                 </p>
               </Section>

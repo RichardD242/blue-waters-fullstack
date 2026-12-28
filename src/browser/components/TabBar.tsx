@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff, WifiOff, Loader2, Settings, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, X, Globe, Search as SearchIcon, Home as HomeIcon, Clock, EyeOff, WifiOff, Loader2, Settings, Backpack, Map as MapIcon, Volume2, VolumeX } from "lucide-react";
 import type { TabState } from "../types.ts";
 import { fjordPage } from "../utils/fjordUrl.ts";
 
@@ -22,9 +22,19 @@ function iconFor(tab: TabState) {
   if (page === "search") return SearchIcon;
   if (page === "history") return Clock;
   if (page === "offline" || tab.url.startsWith("file:")) return WifiOff;
+  if (page === "packs") return Backpack;
+  if (page === "maps") return MapIcon;
   if (page === "settings") return Settings;
   if (page === "home") return HomeIcon;
   return Globe;
+}
+
+/** the website's icon; the plain one if the site names an icon it doesn't have */
+function Favicon({ src, fallback: Icon }: { src: string; fallback: typeof Globe }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+  if (failed) return <Icon size={13} className="shrink-0" />;
+  return <img src={src} alt="" onError={() => setFailed(true)} className="h-[13px] w-[13px] shrink-0 rounded-sm" />;
 }
 
 export default function TabBar({ tabs, activeId, onSelect, onClose, onNew, onMove, onMute, onMenu }: TabBarProps) {
@@ -117,7 +127,7 @@ export default function TabBar({ tabs, activeId, onSelect, onClose, onNew, onMov
             {tab.loading ? (
               <Loader2 size={13} className="shrink-0 animate-spin" />
             ) : tab.favicon && !tab.private ? (
-              <img src={tab.favicon} alt="" className="h-[13px] w-[13px] shrink-0 rounded-sm" />
+              <Favicon src={tab.favicon} fallback={Icon} />
             ) : (
               <Icon size={13} className="shrink-0" />
             )}

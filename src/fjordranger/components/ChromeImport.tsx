@@ -38,7 +38,7 @@ export default function ChromeImport({ defaultEnvironment, onDone, compact = fal
   }, [bridge]);
 
   if (profiles === null) return null;
-  if (profiles.length === 0) return <p className="text-sm text-slate-400 dark:text-slate-500">chrome wasn't found on this computer</p>;
+  if (profiles.length === 0) return <p className="text-sm text-slate-500 dark:text-slate-400">chrome wasn't found on this computer</p>;
 
   async function start() {
     if (!bridge) return;
@@ -113,7 +113,7 @@ export default function ChromeImport({ defaultEnvironment, onDone, compact = fal
         {busy ? "importing" : "import"}
       </button>
       {result && <p className="max-w-md text-sm text-slate-500 dark:text-slate-400">{result}</p>}
-      <p className={`max-w-md text-xs text-slate-400 dark:text-slate-500 ${compact ? "text-right" : "text-center"}`}>
+      <p className={`max-w-md text-xs text-slate-500 dark:text-slate-400 ${compact ? "text-right" : "text-center"}`}>
         only bookmarks and history are read, chrome itself isn't changed. history brings the {HISTORY_LIMIT.toLocaleString()} most recent pages. passwords, cookies and
         payment details are never imported.
       </p>

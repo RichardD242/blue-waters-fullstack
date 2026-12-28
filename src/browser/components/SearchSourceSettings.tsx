@@ -80,7 +80,7 @@ export default function SearchSourceSettings({ Row, buttonPrimary, inputClass }:
           </form>
         </Row>
       )}
-      <p className="text-sm text-slate-400 dark:text-slate-500">
+      <p className="text-sm text-slate-500 dark:text-slate-400">
         searches open on the engine's own website, in the tab. pages you saved are always searchable on this device.
       </p>
       {error && <p className="text-right text-sm text-red-500">{error}</p>}

@@ -155,7 +155,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
       <div className="flex flex-col items-center gap-2 text-center">
         <WifiOff size={22} className="text-(--accent)" />
         <p className="text-lg text-slate-600 dark:text-slate-300">offline library</p>
-        <p className="text-sm text-slate-400 dark:text-slate-500">
+        <p className="text-sm text-slate-500 dark:text-slate-400">
           saved on this computer, everything here opens without internet{items && items.length > 0 ? `. ${items.length} items, ${formatSize(totalSize) || "0 KB"}` : ""}
         </p>
         <div className="flex flex-wrap justify-center gap-2 pt-2">
@@ -196,7 +196,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-2 text-sm text-slate-400 dark:text-slate-500">
+            <label className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
               sort
               <select
                 value={sort}
@@ -213,8 +213,8 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
       )}
 
       {items === null ? null : items.length === 0 ? (
-        <p className="max-w-sm text-center text-sm text-slate-400 dark:text-slate-500">
-          nothing saved yet. in offroad mode, open a page and press save page next to the address bar, or add pdfs, documents, routes and maps from this computer
+        <p className="max-w-sm text-center text-sm text-slate-500 dark:text-slate-400">
+          nothing saved yet. open a page and press the save button next to the address bar (ctrl+s), or add pdfs, documents, routes and maps from this computer
         </p>
       ) : (
         <ul className="w-full max-w-2xl space-y-1">
@@ -237,7 +237,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                   <button type="submit" className="text-sm text-(--accent) hover:underline">
                     save
                   </button>
-                  <button type="button" onClick={() => setEditing(null)} className="text-sm text-slate-400 hover:underline">
+                  <button type="button" onClick={() => setEditing(null)} className="text-sm text-slate-500 hover:underline dark:text-slate-400">
                     cancel
                   </button>
                 </form>
@@ -252,8 +252,9 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                     >
                       {item.title}
                     </button>
-                    <p className="flex flex-wrap gap-x-3 text-sm text-slate-400 dark:text-slate-500">
-                      <span>{KIND_LABEL[item.kind]}</span>
+                    <p className="flex flex-wrap gap-x-3 text-sm text-slate-500 dark:text-slate-400">
+                      <span>{item.meta?.quote ? "passage" : KIND_LABEL[item.kind]}</span>
+                      {Boolean(item.meta?.sample) && <span className="text-slate-700 dark:text-slate-200">sample</span>}
                       {item.sourceUrl && <span className="truncate">{host(item.sourceUrl)}</span>}
                       {item.size > 0 && <span>{formatSize(item.size)}</span>}
                       <span>{new Date(item.savedAt).toLocaleDateString()}</span>
@@ -270,7 +271,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                       <button type="button" onClick={() => handleRemove(item.id)} className="text-red-500 hover:underline">
                         delete file
                       </button>
-                      <button type="button" onClick={() => setConfirmId(null)} className="text-slate-400 hover:underline">
+                      <button type="button" onClick={() => setConfirmId(null)} className="text-slate-500 hover:underline dark:text-slate-400">
                         keep
                       </button>
                     </span>
@@ -283,7 +284,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                           title="update copy from the web"
                           disabled={busy === item.id}
                           onClick={() => handleRefresh(item)}
-                          className="text-slate-300 transition-colors duration-150 hover:text-(--accent) disabled:animate-spin dark:text-slate-600"
+                          className="text-slate-400 transition-colors duration-150 hover:text-(--accent) disabled:animate-spin dark:text-slate-500"
                         >
                           <RefreshCw size={16} />
                         </button>
@@ -295,7 +296,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                           setDraft({ title: item.title, tags: item.tags.join(", ") });
                           setEditing(item.id);
                         }}
-                        className="text-slate-300 transition-colors duration-150 hover:text-(--accent) dark:text-slate-600"
+                        className="text-slate-400 transition-colors duration-150 hover:text-(--accent) dark:text-slate-500"
                       >
                         <Pencil size={16} />
                       </button>
@@ -303,7 +304,7 @@ export default function OfflineView({ onOpen }: OfflineViewProps) {
                         type="button"
                         onClick={() => setConfirmId(item.id)}
                         aria-label="delete from the library"
-                        className="text-slate-300 transition-colors duration-150 hover:text-red-500 dark:text-slate-600"
+                        className="text-slate-400 transition-colors duration-150 hover:text-red-500 dark:text-slate-500"
                       >
                         <Trash2 size={16} />
                       </button>

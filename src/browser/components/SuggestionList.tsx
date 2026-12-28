@@ -69,7 +69,7 @@ export default function SuggestionList({ items, highlighted, onPick, onHover, la
               <Icon size={14} className={`shrink-0 ${primary ? "text-slate-400 dark:text-slate-400" : "text-slate-300 dark:text-slate-500"}`} />
               <span className="truncate">{suggestion.label}</span>
               {suggestion.detail && (
-                <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-slate-400 dark:text-slate-500">{suggestion.detail}</span>
+                <span className="ml-auto min-w-0 shrink truncate pl-3 text-xs text-slate-500 dark:text-slate-400">{suggestion.detail}</span>
               )}
             </button>
           </li>

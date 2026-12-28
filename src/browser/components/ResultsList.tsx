@@ -107,7 +107,7 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
                 {result.title}
               </a>
               {result.snippet.trim() && <Snippet text={result.snippet} />}
-              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500">
+              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
                 {result.available ? (
                   <>
                     <WifiOff size={12} /> available offline
@@ -125,7 +125,7 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
                   type="button"
                   onClick={() => handleCopy(result.url)}
                   aria-label="copy link"
-                  className="text-slate-300 transition-colors duration-150 hover:text-(--accent) dark:text-slate-600"
+                  className="text-slate-400 transition-colors duration-150 hover:text-(--accent) dark:text-slate-500"
                 >
                   {copiedUrl === result.url ? <Check size={18} /> : <Copy size={18} />}
                 </button>
@@ -137,7 +137,7 @@ export default function ResultsList({ results, isBookmarked, onToggleBookmark, o
                     className={
                       isBookmarked(result.url)
                         ? "text-(--accent) transition-colors duration-150"
-                        : "text-slate-300 transition-colors duration-150 hover:text-(--accent) dark:text-slate-600"
+                        : "text-slate-400 transition-colors duration-150 hover:text-(--accent) dark:text-slate-500"
                     }
                   >
                     <Star size={20} fill={isBookmarked(result.url) ? "currentColor" : "none"} />
