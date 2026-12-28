@@ -5,7 +5,9 @@
 
 # fjord ranger
 
-a calm personal desktop browser with two environments, a private mode and an offline workspace. it works right after installing: no account, no api key, no docker, no server to run. everything it keeps stays on your computer.
+a calm desktop browser for windows, built on chromium (electron), with an offline workspace for trips. browse the web in one of two environments, blue waters or white highlands, and switch to offroad mode for your offline library, trip packs and maps you make yourself with fjord atlas. it works right after unzipping: no account, no api key, no docker, no server to run. everything it keeps stays on your computer.
+
+fjord ranger isn't a search engine. web searches open on the search engine you choose; its own search only looks through what's on this computer.
 
 ## getting started
 
@@ -20,7 +22,7 @@ a calm personal desktop browser with two environments, a private mode and an off
 
 ### blue waters, coastal environment
 
-the original fjord ranger environment, in blue
+the original fjord ranger environment: the coast, in blue
 
 ![white highlands banner](public/whitehighlands/banner.png)
 
@@ -102,9 +104,11 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 
 - **what it does:** makes an offline map of any area you choose. Find a place, or select an area and adjust its corners (mouse or arrow keys), or fit it to a route. Pick standard (zoom 14) or detailed (zoom 15) and a name. Before saving you see an estimated size worked out from the source itself, plus the download.
 - **where the data comes from:**
-  - The Protomaps build of OpenStreetMap on Source Cooperative (data of 31 March 2026).
+  - The Protomaps build of OpenStreetMap on Source Cooperative (data of 31 March 2026; Atlas shows the date it reads from the source).
   - It's read in byte ranges by go-pmtiles, which ships with the app. Only the chosen area is downloaded, never the 135 GB world archive, and the source is never used as a live map.
   - An area inside a Protomaps map that's already in the library can be cut from it offline.
+- **the preview:** the world map in Atlas is a small overview and gets rough up close. Where you already have a detailed map, Atlas draws that one instead. Nothing is loaded from the internet to draw it.
+- **already saved:** if the same area and detail is already in the library, Atlas offers that map for the trip pack instead of making a copy. This needs no connection.
 - **checks:** every map is checked before it joins the library (integrity, format, area, detail, sampled tiles). It keeps its source, date, licence and area.
 - **trip packs:** from a pack, Atlas fits the area to the pack's route and saves the map into that pack.
 - **cancelling:** cancel at any time. Nothing half-made is kept. Leaving offroad mode stops a map that's being made.
@@ -192,6 +196,7 @@ electron/
 ├── permissions.cjs           camera, microphone, location, notification requests per environment
 ├── chrome-import.cjs         read-only chrome bookmarks and history import
 ├── pdf-text.cjs              pdf text for the search index (pdf.js in a worker thread)
+├── tile-check.cjs            is a map tile readable, damaged or empty
 ├── maps.cjs                  map regions (catalog, install, download) and the map view's read bridge
 ├── coverage.cjs              does a map really cover a route (from its tiles)
 ├── pmtiles-file.cjs          reading .pmtiles files in byte ranges
@@ -209,10 +214,20 @@ public/                       logos, banners, environment photos, mode banners
 
 ```bash
 npm install
+npm run atlas:tools
 npm run electron:dev
 ```
 
-that's all: no `.env`, no keys, no servers. this starts the vite dev server and an electron window pointed at it with live reload (`fjord://` pages are forwarded to vite). `npm run dev` on its own only shows the window's screens in a normal browser, without tabs or saved data.
+`atlas:tools` is needed once in a fresh checkout. it downloads fjord atlas's map maker (go-pmtiles for windows, about 59 MB unpacked), checks it against its pinned sha-256 and puts it in `atlas/bin/`. without it everything works except making new maps. no `.env`, no keys, no servers. this starts the vite dev server and an electron window pointed at it with live reload (`fjord://` pages are forwarded to vite). `npm run dev` on its own only shows the window's screens in a normal browser, without tabs or saved data.
+
+### tests
+
+```bash
+npm test                                                             # a few seconds, no internet needed
+npm run test:packaged -- "release/win-unpacked/Fjord Ranger.exe"     # windows, about 40 seconds
+```
+
+`npm test` runs the app's own modules in a temporary profile: search, separate environments, local files, map coverage, trip packs and atlas's decisions. `test:packaged` starts a real packaged build and uses atlas in it: window sizes, making a map online and offline, using it again after a restart, sharing it, and every way it can fail. it downloads a few megabytes from the map source and never touches your own profile.
 
 ## building the desktop app
 
@@ -224,7 +239,7 @@ fetches fjord atlas's map extractor (go-pmtiles, pinned and sha-256 checked: `np
 
 ### signing and updates (not done yet)
 
-the installers are **not code-signed** and fjord ranger has **no automatic updates**; it never contacts an update server. windows smartscreen and macos gatekeeper will warn the first time it opens. what's prepared and what's still needed:
+the installers are **not code-signed** and fjord ranger has **no automatic updates**; it never contacts an update server. windows smartscreen and macos gatekeeper will warn the first time it opens, and on pcs with smart app control turned on windows can block it completely. what was found about signing on windows, including free options, is in `docs/windows-signing.md`. what's prepared and what's still needed:
 
 - **windows**: a code signing certificate (ov or ev, or a cloud signing service such as azure trusted signing). with a certificate file, set `CSC_LINK` (path or base64 of the .pfx) and `CSC_KEY_PASSWORD` before `npm run electron:build`; electron-builder signs the app and the installer
 - **macos**: an apple developer id application certificate in the keychain (or `CSC_LINK` / `CSC_KEY_PASSWORD`) for signing, and notarization with `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID` plus `"notarize": true` under `build.mac`. the hardened runtime and entitlements (`build/entitlements.mac.plist`) are already configured
@@ -238,7 +253,7 @@ electron, react, typescript, vite, tailwind, sqlite (built into electron's node)
 
 ## motivation
 
-blue waters is my very own search engine, the goal is to make it very personal to me and fix my problems with regular browsers
+fjord ranger started as blue waters, my very own search engine, and grew into a browser. the goal is still the same: make it very personal to me and fix my problems with regular browsers
 
 ## preview
 
