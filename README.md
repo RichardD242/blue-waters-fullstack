@@ -56,7 +56,6 @@ a mode changes how the browser behaves. it works in either environment and gives
 ### offroad mode
 
 - typing a search looks on this device first; choose "web" to search online
-- a save button next to the address bar keeps the page you're on, or puts it straight into a trip pack
 - your trip packs are on the home page, ready to open
 - a globe in the toolbar opens fjord atlas, to make offline maps
 
@@ -83,13 +82,24 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 - the text inside pdfs is read on this computer (mozilla's pdf.js, in a background thread) and searched with excerpts; the pdf itself is never changed. scanned pdfs (pages that are pictures) and password-protected pdfs can't be read and say so in the library; they're still found by title. nothing is sent anywhere to read them
 - saving the same address again updates the copy in place: same item, tags and trip packs. a failed update keeps the previous copy
 
+- pictures that a website only loads while you scroll are loaded before the page is saved (up to 10 seconds). pages that build themselves with scripts while you scroll can still miss some
+- the **reading view** shows a saved article without the page around it, in five text sizes. mark a passage to keep it as a note with its source, and put it in a trip pack. finding the article is done on this computer with fixed rules, so it doesn't work on every page; the saved page is always one click away
+
+**saving pages** (in both environments, in standard and offroad mode)
+
+- the save button next to the address bar (or ctrl + s) keeps the page you're on, or puts it straight into a trip pack. a check mark means it's already saved
+- **save open tabs** saves several open websites into a new or existing trip pack in one go. you choose the pages; private tabs are never listed. it shows what was saved, what wasn't and why, and "try again" repeats only what's missing. pages you already saved are used again
+- pages that show a sign-in form or a website's error are left out when saving several. a saved page is what you saw, including anything shown because you were signed in; what you typed into password and text fields isn't kept
+
 **trip packs** (`fjord://packs`)
 
 - a pack collects the resources for one journey: maps and routes, documents, web pages, notes, images, plus a checklist and your notes
 - packs point to library items instead of copying them. removing something from a pack keeps the file; deleting a file from the library takes it out of every pack
 - "ready offline" only when every file is really on this computer and usable, and every route is covered by one of the pack's maps (the map view shows one map at a time). coverage is checked from the map tiles really in the file along the route (at the map's own detail, up to zoom 14), never from a map's declared area; damaged, cut-off or empty tiles don't count. each route is ready, partial, route only, map needed or invalid, and the pack says why in plain words
+- the top of a pack lists what won't work offline yet, each with the step that fixes it: save the page again, add a map you already have, make one in atlas, or take a missing file out. it looks at the files themselves (cut-off pages, damaged pdfs and pictures), not only at whether they exist
+- **open trip** opens the pack's pages, documents and map in tabs, without opening anything twice. without a connection it opens your saved copies; with one, the live websites, and a website that can't be reached turns into its saved copy
 - share a pack as one `.fjordpack` file (a versioned manifest with the resources inside, compressed). opening one checks the format, size limits and file types and never uses file names or paths from inside the file
-- an optional sample pack shows how it looks; its route is made up and labelled as a sample
+- an optional sample trip (home page, "try a sample trip") has a map, a made-up route, a page and a note. it's labelled as a sample and can be removed in one step
 
 **fjord maps** (`fjord://maps`, from offroad home, the menu, the library or a trip pack)
 
@@ -135,7 +145,7 @@ suggestions while typing come only from this computer: open tabs, bookmarks, his
 
 ### keyboard
 
-ctrl/cmd + t new tab, + shift + t reopen closed tab, + w close, + l address bar, + r or f5 reload, + f find, + plus / minus / 0 zoom, alt + left / right back and forward, ctrl + tab / ctrl + shift + tab switch tabs, ctrl + 1 to 9 jump to a tab. they also work while a website has focus
+ctrl/cmd + s save the page, + t new tab, + shift + t reopen closed tab, + w close, + l address bar, + r or f5 reload, + f find, + plus / minus / 0 zoom, alt + left / right back and forward, ctrl + tab / ctrl + shift + tab switch tabs, ctrl + 1 to 9 jump to a tab. they also work while a website has focus
 
 ### settings
 
@@ -189,6 +199,10 @@ electron/
 ├── protocol.cjs              fjord:// pages, map tiles and pack covers
 ├── store.cjs                 app.json and per-environment data
 ├── library.cjs               offline library
+├── capture.cjs               saving several open tabs into a trip pack
+├── file-check.cjs            is a saved file complete and readable
+├── mhtml.cjs                 the article's html and pictures out of a saved page
+├── sample-page.cjs           the page in the sample trip
 ├── packs.cjs                 trip packs and .fjordpack files
 ├── localindex.cjs            local full-text index (sqlite fts5)
 ├── search/                   providers.cjs (search engines) and hybrid.cjs (one dispatch, suggestions)
@@ -225,9 +239,10 @@ npm run electron:dev
 ```bash
 npm test                                                             # a few seconds, no internet needed
 npm run test:packaged -- "release/win-unpacked/Fjord Ranger.exe"     # windows, about 40 seconds
+npm run test:trips -- "release/win-unpacked/Fjord Ranger.exe"        # windows, about 2 minutes, no internet needed
 ```
 
-`npm test` runs the app's own modules in a temporary profile: search, separate environments, local files, map coverage, trip packs and atlas's decisions. `test:packaged` starts a real packaged build and uses atlas in it: window sizes, making a map online and offline, using it again after a restart, sharing it, and every way it can fail. it downloads a few megabytes from the map source and never touches your own profile.
+`npm test` runs the app's own modules in a temporary profile: search, separate environments, local files, map coverage, trip packs and atlas's decisions. `test:packaged` starts a real packaged build and uses atlas in it: window sizes, making a map online and offline, using it again after a restart, sharing it, and every way it can fail. it downloads a few megabytes from the map source and never touches your own profile. `test:trips` prepares, reopens, shares and repairs whole trips against a small website of its own, including with the connection cut.
 
 ## building the desktop app
 
