@@ -18,6 +18,7 @@ The sample trip pack's route is a made-up demo line inside this region, not a tr
 - low-zoom land and water: Natural Earth (public domain).
 - the tile build and its layer schema: Protomaps basemap (https://docs.protomaps.com/basemaps/downloads),
   daily build `20261224` (basemap version 4.15.2, OSM data of 2026-12-24).
+- names in Hindi, Nepali and Marathi are stored already shaped, for one special font (Noto Sans Devanagari Regular v1), which is bundled too.
 - label fonts and the symbol sheet: `public/cartography/` (see `SOURCES.md` there; SIL Open Font
   License and MIT-derived icons).
 
